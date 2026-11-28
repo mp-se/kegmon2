@@ -119,22 +119,6 @@
                 &nbsp;Fetch from Brewfather</button
               >&nbsp;
             </template>
-            <template v-if="config.brewlogger_url != ''">
-              <button
-                @click="fetchBrewlogger(index + 1)"
-                type="button"
-                class="btn btn-secondary w-2 m-2"
-                :disabled="global.disabled"
-              >
-                <span
-                  class="spinner-border spinner-border-sm"
-                  role="status"
-                  aria-hidden="true"
-                  :hidden="!global.disabled"
-                ></span>
-                &nbsp;Fetch from BrewLogger</button
-              >&nbsp;
-            </template>
             <template
               v-if="config.brewgraph_url != '' && (config.brewgraph_tokens || [])[index] != ''"
             >
@@ -305,45 +289,6 @@ const fetchBrewfather = (tap) => {
     .catch((err) => {
       logError('TapsBeerView.fetchBrewfather()', err)
       global.messageError = 'Failed to fetch data from brewfather'
-      global.disabled = false
-    })
-}
-
-const fetchBrewlogger = (tap) => {
-  logInfo('TapsBeerView.fetchBrewlogger()', tap)
-
-  global.disabled = true
-  beerOptions.value = []
-  beer.value = ''
-
-  fetch(config.brewlogger_url + '/api/batch/taplist', {
-    method: 'GET',
-    signal: AbortSignal.timeout(global.fetchTimout)
-  })
-    .then((res) => res.json())
-    .then((json) => {
-      for (var i = 0; i < json.length; i++) {
-        logInfo('TapsBeerView.fetchBrewlogger()', json[i])
-
-        var beer = {
-          label: json[i].name + ' (' + json[i].brewDate + ')',
-          value: json[i].id,
-          abv: json[i].abv,
-          ibu: json[i].ibu,
-          ebc: json[i].ebc,
-          id: String(json[i].id),
-          fg: 1 // TODO: Missing FG in brewlogger
-        }
-        beerOptions.value.push(beer)
-      }
-
-      logInfo('TapsBeerView.fetchBrewlogger()', beerOptions.value)
-      tapNo.value = tap
-      document.getElementById('beer').click()
-    })
-    .catch((err) => {
-      logError('TapsBeerView.fetchBrewlogger()', err)
-      global.messageError = 'Failed to fetch data from brewlogger'
       global.disabled = false
     })
 }

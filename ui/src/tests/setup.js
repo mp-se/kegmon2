@@ -59,7 +59,6 @@ vi.mock('@/modules/configStore', () => ({
     // Integrations
     brewfather_apikey: '',
     brewfather_userkey: '',
-    brewlogger_url: '',
     brewspy_tokens: ['', '', '', ''],
     barhelper_apikey: '',
     barhelper_monitors: ['', '', '', ''],

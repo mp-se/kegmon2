@@ -91,7 +91,6 @@ const makeStatusJson = () => ({
   ha: { enabled: true },
   brewspy: { tokens: [] },
   barhelper: {},
-  brewlogger: { url: '' },
   recent_events: [
     { unit: 0, name: 'pour_completed', timestamp_ms: 1000, data: { volume: 0.33 } },
     { unit: 0, name: 'stable_level', timestamp_ms: 2000, data: {} },

@@ -40,7 +40,6 @@ void KegConfig::createJson(JsonObject& doc) const {
   doc[PARAM_DISPLAY_LAYOUT] = getDisplayLayoutTypeAsInt();
   doc[PARAM_BREWFATHER_APIKEY] = getBrewfatherApiKey();
   doc[PARAM_BREWFATHER_USERKEY] = getBrewfatherUserKey();
-  doc[PARAM_BREWLOGGER_URL] = getBrewLoggerUrl();
   doc[PARAM_BREWGRAPH_URL] = getBrewGraphUrl();
 
   // Brewspy tokens as array
@@ -109,9 +108,6 @@ void KegConfig::parseJson(JsonObject& doc) {
     setBrewfatherApiKey(doc[PARAM_BREWFATHER_APIKEY]);
   if (!doc[PARAM_BREWFATHER_USERKEY].isNull())
     setBrewfatherUserKey(doc[PARAM_BREWFATHER_USERKEY]);
-
-  if (!doc[PARAM_BREWLOGGER_URL].isNull())
-    setBrewLoggerUrl(doc[PARAM_BREWLOGGER_URL]);
 
   if (!doc[PARAM_BREWGRAPH_URL].isNull())
     setBrewGraphUrl(doc[PARAM_BREWGRAPH_URL]);

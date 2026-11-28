@@ -84,12 +84,10 @@ describe('HomeView', () => {
   it('push computed properties show Not updated when push_used false', () => {
     status.ha = { push_used: false }
     status.brewspy = { push_used: false }
-    status.brewlogger = { push_used: false }
     status.barhelper = { push_used: false }
     const wrapper = shallowMount(HomeView)
     expect(wrapper.vm.pushHomeAssistant).toBe('Not updated')
     expect(wrapper.vm.pushBrewspy).toBe('Not updated')
-    expect(wrapper.vm.pushBrewLogger).toBe('Not updated')
     expect(wrapper.vm.pushBarhelper).toBe('Not updated')
   })
 
@@ -105,7 +103,6 @@ describe('HomeView', () => {
   it('push computed properties show success and failure messages', () => {
     status.ha = { push_used: true, push_age: 5000, push_status: true }
     status.brewspy = { push_used: true, push_age: 2000, push_status: false, push_code: 12 }
-    status.brewlogger = { push_used: true, push_age: 3000, push_status: true }
     status.barhelper = {
       push_used: true,
       push_age: 3000,
@@ -116,7 +113,6 @@ describe('HomeView', () => {
     const wrapper = shallowMount(HomeView)
     expect(wrapper.vm.pushHomeAssistant).toMatch(/Updated 5s ago/)
     expect(wrapper.vm.pushBrewspy).toMatch(/Failed, error 12/)
-    expect(wrapper.vm.pushBrewLogger).toMatch(/Updated 3s ago/)
     expect(wrapper.vm.pushBarhelper).toMatch(/ok/)
   })
 

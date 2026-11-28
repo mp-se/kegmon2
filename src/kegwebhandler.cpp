@@ -74,7 +74,6 @@ constexpr auto PARAM_SENSOR_TEMPERATURE = "temperature";
 constexpr auto PARAM_HOMEASSISTANT = "ha";
 constexpr auto PARAM_BARHELPER = "barhelper";
 constexpr auto PARAM_BREWSPY = "brewspy";
-constexpr auto PARAM_BREWLOGGER = "brewlogger";
 constexpr auto PARAM_BREWGRAPH = "brewgraph";
 constexpr auto PARAM_PUSH_USED = "push_used";
 constexpr auto PARAM_PUSH_AGE = "push_age";
@@ -661,18 +660,6 @@ void KegWebHandler::webStatus(AsyncWebServerRequest *request) {
     o[PARAM_PUSH_CODE] = bar->getLastError();
     o[PARAM_PUSH_RESPONSE] = bar->getLastResponse();
     o[PARAM_PUSH_USED] = bar->hasRun();
-  }
-
-  // Brewlogger helper
-  if (strlen(myConfig.getBrewLoggerUrl()) > 0) {
-    JsonObject o = obj[PARAM_BREWLOGGER].to<JsonObject>();
-    BrewLogger *blog = myPush.getBrewLogger();
-    o[PARAM_PUSH_AGE] =
-        abs(static_cast<int32_t>((millis() - blog->getLastTimeStamp())));
-    o[PARAM_PUSH_STATUS] = blog->getLastStatus();
-    o[PARAM_PUSH_CODE] = blog->getLastError();
-    o[PARAM_PUSH_RESPONSE] = blog->getLastResponse();
-    o[PARAM_PUSH_USED] = blog->hasRun();
   }
 
   bool hasBrewGraphToken = false;

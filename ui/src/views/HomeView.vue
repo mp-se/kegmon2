@@ -109,12 +109,6 @@
           </BsCard>
         </div>
 
-        <div class="col-md-4" v-if="status.brewlogger != {} && config.brewlogger_url != ''">
-          <BsCard header="Push" color="secondary" title="BrewLogger">
-            <p class="text-center">{{ pushBrewLogger }}</p>
-          </BsCard>
-        </div>
-
         <div
           class="col-md-4"
           v-if="status.brewgraph && (config.brewgraph_tokens || []).some((token) => token != '')"
@@ -218,19 +212,6 @@ const pushBrewspy = computed(() => {
       new Number(status.brewspy.push_age / 1000).toFixed(0) +
       's ago, ' +
       (status.brewspy.push_status ? 'Success' : 'Failed, error ' + status.brewspy.push_code)
-    )
-  }
-
-  return 'Not updated'
-})
-
-const pushBrewLogger = computed(() => {
-  if (status.brewlogger.push_used) {
-    return (
-      'Updated ' +
-      new Number(status.brewlogger.push_age / 1000).toFixed(0) +
-      's ago, ' +
-      (status.brewlogger.push_status ? 'Success' : 'Failed, error ' + status.brewlogger.push_code)
     )
   }
 

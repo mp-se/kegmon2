@@ -52,7 +52,6 @@ export const useConfigStore = defineStore('config', {
       // Integrations
       brewfather_apikey: '',
       brewfather_userkey: '',
-      brewlogger_url: '',
       brewgraph_url: '',
       brewspy_tokens: ['', '', '', ''],
       brewgraph_tokens: ['', '', '', ''],
@@ -234,7 +233,6 @@ export const useConfigStore = defineStore('config', {
         // Integrations
         this.brewfather_apikey = json.brewfather_apikey
         this.brewfather_userkey = json.brewfather_userkey
-        this.brewlogger_url = json.brewlogger_url
         this.brewgraph_url = json.brewgraph_url
         this.brewspy_tokens = (json.brewspy_tokens || this.brewspy_tokens).slice(0, maxKegs)
         this.brewgraph_tokens = (json.brewgraph_tokens || this.brewgraph_tokens).slice(

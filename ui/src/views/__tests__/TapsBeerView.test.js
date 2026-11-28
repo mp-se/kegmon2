@@ -107,32 +107,6 @@ describe('TapsBeerView', () => {
     // restored by afterEach
   })
 
-  it('fetchBrewlogger populates beerOptions and triggers modal open', async () => {
-    config.brewlogger_url = 'http://example'
-    const list = [{ name: 'L1', brewDate: '2020', id: 7, abv: 4.4, ibu: 5, ebc: 6 }]
-    const clickMock = vi.fn()
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ json: async () => list }))
-    vi.spyOn(document, 'getElementById').mockImplementation(() => ({ click: clickMock }))
-
-    const wrapper = shallowMount(TapsBeerView)
-    wrapper.vm.fetchBrewlogger(1)
-    await new Promise((r) => setTimeout(r, 0))
-    expect(wrapper.vm.beerOptions.length).toBeGreaterThan(0)
-    expect(wrapper.vm.tapNo).toBe(1)
-
-    // restored by afterEach
-  })
-
-  it('fetchBrewlogger sets messageError on failure', async () => {
-    config.brewlogger_url = 'http://example'
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('bad')))
-    vi.spyOn(document, 'getElementById').mockImplementation(() => ({ click: () => {} }))
-    const wrapper = shallowMount(TapsBeerView)
-    wrapper.vm.fetchBrewlogger(1)
-    await new Promise((r) => setTimeout(r, 0))
-    expect(global.messageError).toMatch(/Failed to fetch data from brewlogger/)
-  })
-
   it('fetchBrewspy sets messageError on failure', async () => {
     vi.spyOn(http, 'getJson').mockRejectedValue(new Error('brewspy error'))
     const wrapper = shallowMount(TapsBeerView)
@@ -198,7 +172,6 @@ describe('TapsBeerView', () => {
   it('clicking Brewfather button when apikeys are set calls fetchBrewfather', async () => {
     config.brewfather_apikey = 'key'
     config.brewfather_userkey = 'user'
-    config.brewlogger_url = ''
     config.brewspy_tokens = ['', '', '', '']
     config.beers = [{ beer_name: 'A', beer_abv: 5, beer_ebc: 10, beer_ibu: 20 }]
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ json: async () => [] }))

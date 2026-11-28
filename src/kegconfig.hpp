@@ -25,7 +25,6 @@
 #include <baseconfig.hpp>
 #include <main.hpp>
 
-constexpr auto PARAM_BREWLOGGER_URL = "brewlogger_url";
 constexpr auto PARAM_BREWGRAPH_URL = "brewgraph_url";
 constexpr auto PARAM_BREWFATHER_USERKEY = "brewfather_userkey";
 constexpr auto PARAM_BREWFATHER_APIKEY = "brewfather_apikey";
@@ -107,7 +106,6 @@ class KegConfig : public BaseConfig {
   String _barhelperMonitor[MAX_SCALES] = {"Kegmon TAP 1", "Kegmon TAP 2",
                                           "Kegmon TAP 3", "Kegmon TAP 4"};
 
-  String _brewLoggerUrl = "";
   String _brewGraphUrl = "";
   String _brewGraphToken[MAX_SCALES] = {"", "", "", ""};
 
@@ -165,12 +163,6 @@ class KegConfig : public BaseConfig {
   }
   void setBarhelperMonitor(UnitIndex idx, String s) {
     _barhelperMonitor[idx] = s;
-    _saveNeeded = true;
-  }
-
-  const char* getBrewLoggerUrl() const { return _brewLoggerUrl.c_str(); }
-  void setBrewLoggerUrl(String s) {
-    _brewLoggerUrl = s;
     _saveNeeded = true;
   }
 

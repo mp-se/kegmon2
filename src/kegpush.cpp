@@ -31,7 +31,6 @@ void KegPushHandler::pushPourInformation(UnitIndex idx, float stableVol,
     _brewspy->sendPourInformation(idx, pourVol, temperature);
 
   _ha->sendPourInformation(idx, pourVol, temperature);
-  _brewLogger->sendPourInformation(idx, pourVol, stableVol, temperature);
   _brewGraph->sendPourInformation(idx, pourVol, stableVol, eventTimeMs,
                                   temperature);
 }
@@ -44,7 +43,6 @@ void KegPushHandler::pushKegInformation(UnitIndex idx, float stableVol,
 
   _ha->sendTapInformation(idx, stableVol, glasses, tempC);
   _barhelper->sendKegInformation(idx, stableVol, tempC);
-  _brewLogger->sendKegInformation(idx, stableVol, tempC);
   _brewGraph->sendKegInformation(idx, stableVol, tempC);
 }
 

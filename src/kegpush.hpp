@@ -25,7 +25,6 @@
 #include <barhelper.hpp>
 #include <basepush.hpp>
 #include <brewgraph.hpp>
-#include <brewlogger.hpp>
 #include <brewspy.hpp>
 #include <homeassist.hpp>
 #include <kegconfig.hpp>
@@ -35,7 +34,6 @@ class KegPushHandler : public BasePush {
   Brewspy* _brewspy = NULL;
   HomeAssist* _ha = NULL;
   Barhelper* _barhelper = NULL;
-  BrewLogger* _brewLogger = NULL;
   BrewGraph* _brewGraph = NULL;
 
  public:
@@ -43,7 +41,6 @@ class KegPushHandler : public BasePush {
     _brewspy = new Brewspy(this);
     _ha = new HomeAssist(this);
     _barhelper = new Barhelper(this);
-    _brewLogger = new BrewLogger(this);
     _brewGraph = new BrewGraph(this);
   }
 
@@ -63,7 +60,6 @@ class KegPushHandler : public BasePush {
   Brewspy* getBrewspy() { return _brewspy; }
   HomeAssist* getHomeAssist() { return _ha; }
   Barhelper* getBarHelper() { return _barhelper; }
-  BrewLogger* getBrewLogger() { return _brewLogger; }
   BrewGraph* getBrewGraph() { return _brewGraph; }
 };
 

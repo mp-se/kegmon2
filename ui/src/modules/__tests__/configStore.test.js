@@ -41,7 +41,6 @@ const makeMockConfig = () => ({
   wifi_pass2: '',
   brewfather_apikey: 'bf_key',
   brewfather_userkey: 'bf_user',
-  brewlogger_url: 'http://log',
   brewspy_tokens: ['t1', 't2', 't3', 't4'],
   barhelper_apikey: 'bh_key',
   barhelper_monitors: ['m1', 'm2', 'm3', 'm4'],

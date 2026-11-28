@@ -31,7 +31,6 @@ export var configData = {
   display_layout: 0,
   // Hardware
   ota_url: "",
-  brewlogger_url: "http://192.168.0.24",
   brewgraph_url: "http://localhost:8080",
   // Wifi
   wifi_portal_timeout: 120,
@@ -225,13 +224,6 @@ export var statusData = {
     push_used: false
   },
   brewspy: {
-    push_age: 30568282,
-    push_status: false,
-    push_code: 0,
-    push_response: "",
-    push_used: false
-  },
-  brewlogger: {
     push_age: 30568282,
     push_status: false,
     push_code: 0,
