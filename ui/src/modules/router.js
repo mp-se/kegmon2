@@ -41,7 +41,6 @@ import IntHassView from '@/views/IntHassView.vue'
 import IntBrewfatherView from '@/views/IntBrewfatherView.vue'
 import IntBrewspyView from '@/views/IntBrewspyView.vue'
 import IntBarhelperView from '@/views/IntBarhelperView.vue'
-import IntBrewloggerView from '@/views/IntBrewloggerView.vue'
 import IntBrewgraphView from '@/views/IntBrewgraphView.vue'
 import AboutView from '@/views/AboutView.vue'
 import BackupView from '@/views/BackupView.vue'
@@ -136,11 +135,6 @@ const routes = [
     path: '/integration/barhelper',
     name: 'integration-barhelper',
     component: IntBarhelperView
-  },
-  {
-    path: '/integration/brewlogger',
-    name: 'integration-brewlogger',
-    component: IntBrewloggerView
   },
   {
     path: '/integration/brewgraph',
@@ -262,16 +256,12 @@ const items = ref([
         path: '/integration/homeassistant'
       },
       {
-        label: 'Brewfather',
-        path: '/integration/brewfather'
-      },
-      {
-        label: 'Brewlogger',
-        path: '/integration/brewlogger'
-      },
-      {
         label: 'BrewGraph',
         path: '/integration/brewgraph'
+      },
+      {
+        label: 'Brewfather',
+        path: '/integration/brewfather'
       },
       {
         label: 'Brewspy',

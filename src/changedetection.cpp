@@ -676,7 +676,7 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         if (isSustainedlyStable || timeoutStabilized) {
           // Weight has settled - transition to Stable and set the baseline
           Log.notice(
-              F("CD: Weight stabilized after change - settling at %F kg, "
+              F("CD  : Weight stabilized after change - settling at %F kg, "
                 "slope: %F kg/s, method: %s" CR),
               currentWeight, recentSlope,
               isSustainedlyStable ? "sustained_slope" : (timeoutReached ? "timeout" : "stability window"));
@@ -706,17 +706,17 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         // Require 3 consecutive readings to confirm weight addition (prevents sensor spikes)
         scale.largeIncreaseReadings++;
         Log.verbose(
-            F("CD: STABLE - weight increase check: current=%F, stable=%F, delta=%F, readings=%d/3" CR),
+            F("CD  : STABLE - weight increase check: current=%F, stable=%F, delta=%F, readings=%d/3" CR),
             currentWeight, scale.stableWeight, currentWeight - scale.stableWeight, scale.largeIncreaseReadings);
         if (scale.largeIncreaseReadings >= 3) {
           // Confirmed: 3+ consecutive readings show weight increase
           Log.notice(
-              F("CD: STABLE - large weight increase CONFIRMED (+%F kg, %d readings), entering SETTLING" CR),
+              F("CD  : STABLE - large weight increase CONFIRMED (+%F kg, %d readings), entering SETTLING" CR),
               currentWeight - scale.stableWeight, scale.largeIncreaseReadings);
           // Reset slope tracking before transition
           resetDualFilterSlope(idx);
           scale.prePourWeight = 0.0f;  // Clear any previous pour weight (this is a weight increase, not a pour)
-          Log.notice(F("CD: STABLE->SETTLING (weight increase). stableWeight=%F, prePourWeight cleared" CR), 
+          Log.notice(F("CD  : STABLE->SETTLING (weight increase). stableWeight=%F, prePourWeight cleared" CR), 
             scale.stableWeight);
           transitionState(idx, ChangeDetectionState::Settling, timestampMs);
           fireEvent(idx, ChangeDetectionEventType::WEIGHT_CHANGE_DETECTED, timestampMs);
@@ -725,7 +725,7 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         // Weight back to normal range - reset counter
         if (scale.largeIncreaseReadings > 0) {
           Log.verbose(
-              F("CD: STABLE - weight back to normal (current=%F, stable=%F), resetting increase counter from %d" CR),
+              F("CD  : STABLE - weight back to normal (current=%F, stable=%F), resetting increase counter from %d" CR),
               currentWeight, scale.stableWeight, scale.largeIncreaseReadings);
           scale.largeIncreaseReadings = 0;
         }
@@ -739,7 +739,7 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         if (isPourDetected(idx)) {
           // Entering POURING state - slope indicates weight is dropping
           Log.notice(
-              F("CD: STABLE->POURING - weight drop detected: %F kg" CR),
+              F("CD  : STABLE->POURING - weight drop detected: %F kg" CR),
               rawWeightDrop);
           scale.prePourWeight = scale.stableWeight;
           // resetDualFilterSlope(idx); -- REMOVED: Continue slope tracking to catch unrealistic drops
@@ -753,7 +753,7 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
           scale.steepSlopeReadings++;
           if (scale.steepSlopeReadings >= 3) {
             Log.notice(
-                F("CD: STABLE - slow weight decrease CONFIRMED (-%F kg, %d readings), entering SETTLING" CR),
+                F("CD  : STABLE - slow weight decrease CONFIRMED (-%F kg, %d readings), entering SETTLING" CR),
                 scale.stableWeight - currentWeight, scale.steepSlopeReadings);
             // resetDualFilterSlope(idx); -- REMOVED: Continue slope tracking
             scale.prePourWeight = 0.0f;
@@ -802,21 +802,21 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
           if (scale.steepSlopeReadings >= 3) {
             // Confirmed: 3+ consecutive steep slope readings indicate weight removal
             Log.notice(
-                F("CD: POURING - unrealistic drop rate confirmed (%F kg/s < %F, %d readings), exiting to SETTLING (item removal)" CR),
+                F("CD  : POURING - unrealistic drop rate confirmed (%F kg/s < %F, %d readings), exiting to SETTLING (item removal)" CR),
                 currentSlope, _minPourSlope, scale.steepSlopeReadings);
             scale.prePourWeight = 0.0f;  // Clear pour tracking
             transitionState(idx, ChangeDetectionState::Settling, timestampMs);
             fireEvent(idx, ChangeDetectionEventType::SETTLING_STARTED, timestampMs);
           } else {
             Log.verbose(
-                F("CD: POURING - steep slope detected (%F kg/s), need %d more readings to confirm" CR),
+                F("CD  : POURING - steep slope detected (%F kg/s), need %d more readings to confirm" CR),
                 currentSlope, 3 - scale.steepSlopeReadings);
           }
         } else {
           // Slope back within normal range - reset counter
           if (scale.steepSlopeReadings > 0) {
             Log.verbose(
-                F("CD: POURING - slope normalized, resetting steep slope counter" CR));
+                F("CD  : POURING - slope normalized, resetting steep slope counter" CR));
             scale.steepSlopeReadings = 0;
           }
           
@@ -854,7 +854,7 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
                 scale.stableWeight = currentWeight;  // Lock new baseline (exact weight after full stabilization)
                 transitionState(idx, ChangeDetectionState::Stable, timestampMs);
                 firePourCompletedWithSplitting(idx, timestampMs);
-                Log.verbose(F("CD: POURING->STABLE transition. stableWeight now=%F (after full stabilization), prePourWeight cleared" CR), scale.stableWeight);
+                Log.verbose(F("CD  : POURING->STABLE transition. stableWeight now=%F (after full stabilization), prePourWeight cleared" CR), scale.stableWeight);
                 scale.prePourWeight = 0.0f;  // Clear pour tracking
               } else {
                 // Keg removed during pour
@@ -867,7 +867,7 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
             } else {
               // Weight drop too small - not a real pour, return to STABLE
               Log.notice(
-                  F("CD: POURING->STABLE - drop too small (%F kg < %F threshold), not a pour" CR),
+                  F("CD  : POURING->STABLE - drop too small (%F kg < %F threshold), not a pour" CR),
                   currentWeightDrop, _levelDecreaseThreshold);
               scale.stableWeight = currentWeight;  // Accept new baseline
               transitionState(idx, ChangeDetectionState::Stable, timestampMs);
