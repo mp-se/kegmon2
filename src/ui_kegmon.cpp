@@ -119,7 +119,7 @@ static void create_keg_ui(uint8_t idx, lv_obj_t* parent, int32_t x, int32_t y,
   lv_obj_set_style_border_color(k->container, theme.border, LV_PART_MAIN);
   lv_obj_set_style_border_width(k->container, 2, LV_PART_MAIN);
   lv_obj_set_style_border_opa(k->container, LV_OPA_80, LV_PART_MAIN);
-  lv_obj_clear_flag(k->container, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(k->container, false);
 
   // Beer name (top area)
   k->lbl_name =
@@ -272,7 +272,7 @@ static void kegmon_setup_layout_0(void) {
     int32_t x = margin + col * (w + gap);
     int32_t y = margin + row * (h + gap);
     create_keg_ui(i, scr, x, y, w, h);
-    lv_obj_clear_flag(g_scales.scale[i].container, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(g_scales.scale[i].container, false);
   }
 }
 
@@ -303,7 +303,7 @@ static void kegmon_setup_layout_1(void) {
     int32_t x = margin;
     int32_t y = margin + row * (h + gap);
     create_keg_ui(i, scr, x, y, w, h);
-    lv_obj_clear_flag(g_scales.scale[i].container, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(g_scales.scale[i].container, false);
   }
 }
 
