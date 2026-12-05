@@ -195,6 +195,7 @@ import {
   logInfo
 } from '@mp-se/espframework-ui-components'
 
+const POLL_TIMEOUT_MS = 30000
 const state = ref(1)
 const scale = ref(1)
 const weight = ref(0)
@@ -262,6 +263,7 @@ async function step2() {
     await http.postJson('api/scale/tare', { scale_index: scale.value })
 
     // Poll until scale_busy is false
+    const deadline = Date.now() + POLL_TIMEOUT_MS
     while (true) {
       logDebug('DeviceCalibrationView.step2()', 'Checking scale status')
       const json = await http.getJson('api/scale')
@@ -272,6 +274,12 @@ async function step2() {
       if (!json.scale_busy) {
         global.messageSuccess = 'Scale tare completed'
         state.value = 3
+        global.disabled = false
+        break
+      }
+
+      if (Date.now() > deadline) {
+        global.messageError = 'Timed out waiting for the scale to finish taring. Please try again.'
         global.disabled = false
         break
       }
@@ -302,17 +310,31 @@ async function step3() {
     logInfo('DeviceCalibrationView.step3()', { scale_index: scale.value, weight: weightKg })
     await http.postJson('api/scale/factor', { scale_index: scale.value, weight: weightKg })
 
-    // Poll until scale_busy is false
+    // Poll until the scale is idle and Stable. Give up after a deadline so a
+    // bad calibration (e.g. InvalidWeight) can't leave the wizard hanging.
+    const deadline = Date.now() + POLL_TIMEOUT_MS
     while (true) {
       logDebug('DeviceCalibrationView.step3()', 'Checking scale status')
       const json = await http.getJson('api/scale')
       logInfo('DeviceCalibrationView.step3()', json)
 
-      if (!json.scale_busy && json.scales[scale.value].state === 'Stable') {
+      const scaleState = json.scales[scale.value].state
+
+      if (!json.scale_busy && scaleState === 'Stable') {
         global.messageSuccess = 'Scale factor calculation completed'
         state.value = 4
         global.disabled = false
         saveScaleValues(json)
+        break
+      }
+
+      if (Date.now() > deadline) {
+        saveScaleValues(json)
+        global.messageError =
+          `Calibration did not result in a stable scale (state: ${scaleState}). ` +
+          'Make sure the scale was empty when taring, the weight is placed on the scale ' +
+          'before continuing, and check the load cell wiring. Then start over.'
+        global.disabled = false
         break
       }
 
