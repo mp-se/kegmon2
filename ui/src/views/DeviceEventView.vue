@@ -113,6 +113,7 @@ onMounted(async () => {
 })
 
 const loadEvents = async () => {
+  global.clearMessages()
   global.disabled = true
 
   if (!status.sd_mounted) {

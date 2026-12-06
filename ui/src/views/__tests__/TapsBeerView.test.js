@@ -53,6 +53,24 @@ describe('TapsBeerView', () => {
     expect(config.beers[0].beer_name).toBe('R')
   })
 
+  it('fetch actions clear a previous banner message before starting', async () => {
+    config.brewspy_tokens = ['tok']
+    config.beers = [{}, {}]
+    http.postJson.mockResolvedValue({
+      ok: true,
+      json: async () => ({ abv: '5.5', recipe: 'R', name: 'N' })
+    })
+    const wrapper = shallowMount(TapsBeerView)
+
+    global.clearMessages.mockClear()
+    await wrapper.vm.fetchBrewspy(1)
+    expect(global.clearMessages).toHaveBeenCalledTimes(1)
+
+    global.clearMessages.mockClear()
+    await wrapper.vm.fetchBrewGraph(1)
+    expect(global.clearMessages).toHaveBeenCalledTimes(1)
+  })
+
   it('save does not call saveAll when form invalid', () => {
     config.saveAll = vi.fn()
     validateCurrentForm.mockReturnValueOnce(false)

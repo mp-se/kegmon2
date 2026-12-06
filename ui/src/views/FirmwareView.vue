@@ -106,6 +106,7 @@ const onFileChange = (event) => {
 }
 
 async function upload() {
+  global.clearMessages()
   const fileElement = document.getElementById('upload')
 
   if (fileElement.files.length === 0) {

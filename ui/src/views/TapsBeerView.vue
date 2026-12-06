@@ -239,6 +239,7 @@ const confirmBeerCallback = (result, value) => {
 const fetchBrewfather = (tap) => {
   logInfo('TapsBeerView.fetchBrewfather()', tap)
 
+  global.clearMessages()
   global.disabled = true
   var auth = btoa(config.brewfather_userkey + ':' + config.brewfather_apikey)
   beerOptions.value = []
@@ -296,6 +297,7 @@ const fetchBrewfather = (tap) => {
 const fetchBrewspy = async (tap) => {
   logInfo('TapsBeerView.fetchBrewspy()', tap)
 
+  global.clearMessages()
   global.disabled = true
   const tapIndex = tap - 1
 
@@ -320,6 +322,7 @@ const fetchBrewspy = async (tap) => {
 const fetchBrewGraph = async (tap) => {
   logInfo('TapsBeerView.fetchBrewGraph()', tap)
 
+  global.clearMessages()
   global.disabled = true
   const tapIndex = tap - 1
 

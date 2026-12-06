@@ -102,6 +102,7 @@ import { logDebug } from '@mp-se/espframework-ui-components'
 const progress = ref(0)
 
 function backup() {
+  global.clearMessages()
   var backup = {
     meta: { version: '1.0.0', software: 'KegMon', created: '' },
     config: JSON.parse(config.toJson())
@@ -118,11 +119,12 @@ function backup() {
 }
 
 function restore() {
+  global.clearMessages()
   const fileElement = document.getElementById('upload')
   logDebug('BackupView.restore()')
 
   if (fileElement.files.length === 0) {
-    global.messageFailed = 'You need to select one file to restore configuration from'
+    global.messageError = 'You need to select one file to restore configuration from'
   } else {
     global.disabled = true
     logDebug('BackupView.restore()', 'Selected file: ' + fileElement.files[0].name)
@@ -136,11 +138,11 @@ function restore() {
         } else if (data.meta.software === 'KegMon') {
           doRestore(data)
         } else {
-          global.messageFailed = 'Unknown format, unable to process'
+          global.messageError = 'Unknown format, unable to process'
         }
       } catch (error) {
         console.error(error)
-        global.messageFailed = 'Unable to parse configuration file for KegMon.'
+        global.messageError = 'Unable to parse configuration file for KegMon.'
       }
     })
     reader.readAsText(fileElement.files[0])

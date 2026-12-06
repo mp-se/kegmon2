@@ -5,7 +5,7 @@ import { global, config } from '@/modules/pinia'
 describe('BackupView', () => {
   beforeEach(() => {
     global.messageSuccess = ''
-    global.messageFailed = ''
+    global.messageError = ''
     global.disabled = false
     config.mdns = 'keg'
     config.toJson = () => JSON.stringify({ a: 1 })
@@ -40,13 +40,13 @@ describe('BackupView', () => {
     urlSpy.mockRestore()
   })
 
-  it('restore sets messageFailed when no file selected', () => {
+  it('restore sets messageError when no file selected', () => {
     const wrapper = shallowMount(BackupView)
     const el = { files: [] }
     const getSpy = vi.spyOn(document, 'getElementById').mockReturnValue(el)
 
     wrapper.vm.restore()
-    expect(global.messageFailed).toMatch(/You need to select one file/)
+    expect(global.messageError).toMatch(/You need to select one file/)
 
     getSpy.mockRestore()
   })
@@ -105,7 +105,7 @@ describe('BackupView', () => {
     })
 
     await wrapper.vm.restore()
-    expect(global.messageFailed).toMatch(/Unable to parse configuration file/)
+    expect(global.messageError).toMatch(/Unable to parse configuration file/)
 
     vi.unstubAllGlobals()
     getSpy.mockRestore()
@@ -175,7 +175,7 @@ describe('BackupView', () => {
     getSpy.mockRestore()
   })
 
-  it('restore sets messageFailed when meta.software is unknown', async () => {
+  it('restore sets messageError when meta.software is unknown', async () => {
     const wrapper = shallowMount(BackupView)
     const file = { name: 'other.json' }
     const el = { files: [file] }
@@ -200,7 +200,7 @@ describe('BackupView', () => {
     })
 
     await wrapper.vm.restore()
-    expect(global.messageFailed).toMatch(/Unknown format/)
+    expect(global.messageError).toMatch(/Unknown format/)
 
     vi.unstubAllGlobals()
     getSpy.mockRestore()

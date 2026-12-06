@@ -318,6 +318,7 @@ const createCharts = () => {
 }
 
 const loadHistory = async () => {
+  global.clearMessages()
   global.disabled = true
 
   if (!status.sd_mounted) {
