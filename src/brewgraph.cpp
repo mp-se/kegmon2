@@ -21,6 +21,13 @@ uint32_t fallbackBootNonce() {
   static const uint32_t nonce = static_cast<uint32_t>(random(1, 0x7fffffffL));
   return nonce;
 }
+
+// Log what is sent to BrewGraph, same as KegMon.
+void logPayload(const char* what, int keg, const JsonDocument& doc) {
+  String s;
+  serializeJson(doc, s);
+  Log.notice(F("BGRF: %s payload for keg %d: %s" CR), what, keg, s.c_str());
+}
 }  // namespace
 
 String BrewGraph::getApiUrl(const char* path) const {
@@ -64,11 +71,13 @@ void BrewGraph::sendPourInformation(UnitIndex idx, float pourVol,
   payload.reserve(120);
   serializeJson(doc, payload);
 
+  logPayload("Pour", kegIdx + 1, doc);
   Log.notice(F("BGRF: Sending pour information for keg %d." CR), idx + 1);
   const String response = _push->sendHttpPost(
       payload, getApiUrl(BREWGRAPH_API).c_str(),
       "Content-Type: application/json", "");
   updateStatus(response);
+  Log.info(F("BGRF: Response code %d." CR), _lastHttpError);
 }
 
 void BrewGraph::sendKegInformation(UnitIndex idx, float kegVol,
@@ -89,11 +98,13 @@ void BrewGraph::sendKegInformation(UnitIndex idx, float kegVol,
   payload.reserve(100);
   serializeJson(doc, payload);
 
+  logPayload("Level", kegIdx + 1, doc);
   Log.notice(F("BGRF: Sending level information for keg %d." CR), idx + 1);
   const String response = _push->sendHttpPost(
       payload, getApiUrl(BREWGRAPH_API).c_str(),
       "Content-Type: application/json", "");
   updateStatus(response);
+  Log.info(F("BGRF: Response code %d." CR), _lastHttpError);
 }
 
 bool BrewGraph::getBeerInformation(JsonObject& obj, UnitIndex idx) {
@@ -106,7 +117,12 @@ bool BrewGraph::getBeerInformation(JsonObject& obj, UnitIndex idx) {
   request["token"] = myConfig.getBrewGraphToken(idx);
 
   String payload;
+  payload.reserve(80);
   serializeJson(request, payload);
+
+  logPayload("Beer request", kegIdx + 1, request);
+  Log.notice(F("BGRF: Requesting beer information for keg %d." CR),
+             kegIdx + 1);
   const String response = _push->sendHttpPost(
       payload, getApiUrl(BREWGRAPH_BEER_API).c_str(),
       "Content-Type: application/json", "");

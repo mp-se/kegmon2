@@ -690,7 +690,7 @@ void KegWebHandler::webStatus(AsyncWebServerRequest *request) {
         abs(static_cast<int32_t>((millis() - brewGraph->getLastTimeStamp())));
     o[PARAM_PUSH_STATUS] = brewGraph->getLastStatus();
     o[PARAM_PUSH_CODE] = brewGraph->getLastError();
-    o[PARAM_PUSH_RESPONSE] = "";
+    o[PARAM_PUSH_RESPONSE] = brewGraph->getLastResponse();
     o[PARAM_PUSH_USED] = brewGraph->hasRun();
   }
 
