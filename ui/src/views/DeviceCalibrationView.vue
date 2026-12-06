@@ -197,7 +197,7 @@ import {
 
 const POLL_TIMEOUT_MS = 30000
 const state = ref(1)
-const scale = ref(1)
+const scale = ref(0)
 const weight = ref(0)
 const scaleStatus = ref({
   offset: 0,
@@ -224,13 +224,19 @@ function back() {
   state.value = state.value - 1
 }
 
+function resetScaleStatus() {
+  scaleStatus.value = { offset: 0, factor: 0, weight: 0, weightString: '', raw: 0 }
+}
+
 function begin() {
   global.clearMessages()
+  resetScaleStatus()
   state.value = 1
 }
 
 function step1() {
   global.clearMessages()
+  resetScaleStatus() // don't show values left over from a previously selected scale
   state.value = 2
 }
 

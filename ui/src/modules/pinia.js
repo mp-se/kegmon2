@@ -70,6 +70,21 @@ const saveConfigState = () => {
   global.configChanged = false
 }
 
+// Calibration is owned by the device and written only by the calibration wizard
+// (tare / factor). The copy held by this store is a snapshot from page load, so
+// sending it back with a normal save (e.g. changing keg volume) would overwrite
+// a newer calibration. Leave these fields out of every config change.
+const CALIBRATION_KEYS = ['scale_factor', 'scale_offset']
+
+const withoutCalibration = (key, value) => {
+  if (key !== 'scales' || !Array.isArray(value)) return value
+  return value.map((scale) => {
+    const copy = { ...scale }
+    CALIBRATION_KEYS.forEach((k) => delete copy[k])
+    return copy
+  })
+}
+
 const getConfigChanges = () => {
   var changes = {}
 
@@ -79,8 +94,11 @@ const getConfigChanges = () => {
   }
 
   for (var key in configCompare.value) {
-    if (!deepEqual(configCompare.value[key], config.$state[key])) {
-      changes[key] = config.$state[key]
+    const before = withoutCalibration(key, configCompare.value[key])
+    const after = withoutCalibration(key, config.$state[key])
+
+    if (!deepEqual(before, after)) {
+      changes[key] = after
     }
   }
 

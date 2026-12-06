@@ -156,7 +156,7 @@ function download(content, mimeType, filename) {
   a.click()
 }
 
-function doRestore1(json) {
+async function doRestore1(json) {
   logDebug('BackupView.doRestore1()')
 
   for (var k in json) {
@@ -164,10 +164,11 @@ function doRestore1(json) {
   }
 
   getConfigChanges()
-  config.saveAll()
+  // A normal save leaves calibration alone, so restore it explicitly
+  if (await config.saveAll()) await config.restoreCalibration()
 }
 
-function doRestore(json) {
+async function doRestore(json) {
   logDebug('BackupView.doRestore()')
 
   for (var k in json) {
@@ -176,6 +177,6 @@ function doRestore(json) {
   }
 
   getConfigChanges()
-  config.saveAll()
+  if (await config.saveAll()) await config.restoreCalibration()
 }
 </script>

@@ -331,8 +331,9 @@ const fetchBrewGraph = async (tap) => {
 
     config.beers[tapIndex].beer_name = json.name
     config.beers[tapIndex].beer_abv = json.abv || 0
-    config.beers[tapIndex].beer_ibu = json.ibu || 0
-    config.beers[tapIndex].beer_ebc = json.ebc || 0
+    // Firmware stores IBU/EBC as integers, same rounding as the Brewfather import
+    config.beers[tapIndex].beer_ibu = Math.ceil(json.ibu || 0)
+    config.beers[tapIndex].beer_ebc = Math.ceil(json.ebc || 0)
   } catch (err) {
     logError('TapsBeerView.fetchBrewGraph()', err)
     global.messageError = 'Failed to fetch beer information from BrewGraph'

@@ -93,6 +93,32 @@ describe('pinia', () => {
   })
 
   // -------------------------------------------------------------------------
+  // Calibration must never be sent by a normal config save
+  // -------------------------------------------------------------------------
+  describe('getConfigChanges (calibration fields)', () => {
+    it('omits scale_factor and scale_offset when another scale field changes', () => {
+      config.scales[0].scale_factor = 22539.98
+      config.scales[0].scale_offset = -69496
+      saveConfigState()
+
+      config.scales[0].keg_volume = 19
+      const changes = getConfigChanges()
+
+      expect(changes.scales[0].keg_volume).toBe(19)
+      expect(changes.scales[0]).not.toHaveProperty('scale_factor')
+      expect(changes.scales[0]).not.toHaveProperty('scale_offset')
+    })
+
+    it('does not report a change when only calibration values differ', () => {
+      saveConfigState()
+      config.scales[0].scale_factor = 123
+      config.scales[0].scale_offset = 456
+
+      expect(getConfigChanges()).toEqual({})
+    })
+  })
+
+  // -------------------------------------------------------------------------
   // deepClone edge-cases (exercised through saveConfigState / getConfigChanges)
   // -------------------------------------------------------------------------
   describe('deepClone', () => {

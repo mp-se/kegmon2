@@ -405,6 +405,25 @@ export const useConfigStore = defineStore('config', {
         return { success: false, data: null }
       }
     },
+    // Calibration is ignored by a normal config save (see pinia.getConfigChanges
+    // and the device's /api/config handler). Only a backup restore writes it,
+    // by explicitly asking the device to accept it.
+    async restoreCalibration() {
+      const scales = this.scales.map((s) => ({
+        scale_factor: s.scale_factor,
+        scale_offset: s.scale_offset
+      }))
+
+      logInfo('configStore.restoreCalibration()', 'Sending calibration from backup')
+      try {
+        await http.postJson('api/config', { restore_calibration: true, scales })
+        return true
+      } catch (err) {
+        logError('configStore.restoreCalibration()', err)
+        global.messageError = 'Failed to restore calibration to device'
+        return false
+      }
+    },
     async saveAll() {
       global.clearMessages()
       global.disabled = true

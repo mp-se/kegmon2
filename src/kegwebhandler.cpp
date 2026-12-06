@@ -328,6 +328,20 @@ void KegWebHandler::webConfigPost(AsyncWebServerRequest *request,
 
   Log.notice(F("WEB : webServer callback for /api/config(write)." CR));
   JsonObject obj = json.as<JsonObject>();
+
+  // Calibration (factor/offset) is owned by the device and normally only
+  // written by the tare / factor endpoints. A regular config save ignores it so
+  // a stale client copy can never overwrite a stored calibration. Only an
+  // explicit backup restore ("restore_calibration": true) may write it.
+  const bool restoreCalibration = obj["restore_calibration"] | false;
+
+  if (!restoreCalibration && obj[PARAM_SCALES].is<JsonArray>()) {
+    for (JsonVariant scale : obj[PARAM_SCALES].as<JsonArray>()) {
+      scale.remove(PARAM_SCALE_FACTOR);
+      scale.remove(PARAM_SCALE_OFFSET);
+    }
+  }
+
   myConfig.parseJson(obj);
   obj.clear();
   myConfig.saveFile();

@@ -297,6 +297,32 @@ describe('configStore', () => {
     expect(result).toBe(false)
   })
 
+  // --- restoreCalibration action ---
+  it('restoreCalibration posts only factor/offset with the restore flag', async () => {
+    store.scales = [
+      { scale_factor: 22539.98, scale_offset: -69496, keg_volume: 19 },
+      { scale_factor: 21000.5, scale_offset: 1234, keg_volume: 20 }
+    ]
+    http.postJson.mockResolvedValueOnce({})
+
+    const result = await store.restoreCalibration()
+
+    expect(result).toBe(true)
+    expect(http.postJson).toHaveBeenCalledWith('api/config', {
+      restore_calibration: true,
+      scales: [
+        { scale_factor: 22539.98, scale_offset: -69496 },
+        { scale_factor: 21000.5, scale_offset: 1234 }
+      ]
+    })
+  })
+
+  it('restoreCalibration returns false when http call throws', async () => {
+    http.postJson.mockRejectedValueOnce(new Error('post failed'))
+    const result = await store.restoreCalibration()
+    expect(result).toBe(false)
+  })
+
   // --- sendPushTest action ---
   it('sendPushTest posts to api/push and returns true', async () => {
     http.postJson.mockResolvedValueOnce({})
