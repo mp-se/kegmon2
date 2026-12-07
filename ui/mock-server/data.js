@@ -235,7 +235,13 @@ export var statusData = {
     push_status: true,
     push_code: 200,
     push_response: "",
-    push_used: false
+    push_used: false,
+    kegs: [
+      { configured: true, push_age: 45000, push_status: true, push_code: 200, push_response: "", push_used: true },
+      { configured: true, push_age: 10822000, push_status: false, push_code: 401, push_response: "", push_used: true },
+      { configured: false, push_age: 0, push_status: false, push_code: 0, push_response: "", push_used: false },
+      { configured: false, push_age: 0, push_status: false, push_code: 0, push_response: "", push_used: false }
+    ]
   },
   barhelper: {
     push_age: 30568282,

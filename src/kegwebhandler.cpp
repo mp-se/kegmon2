@@ -692,6 +692,20 @@ void KegWebHandler::webStatus(AsyncWebServerRequest *request) {
     o[PARAM_PUSH_CODE] = brewGraph->getLastError();
     o[PARAM_PUSH_RESPONSE] = brewGraph->getLastResponse();
     o[PARAM_PUSH_USED] = brewGraph->hasRun();
+
+    // Per keg status, so a bad token on one keg can be identified.
+    JsonArray kegs = o["kegs"].to<JsonArray>();
+    for (int i = 0; i < MAX_SCALES; i++) {
+      const UnitIndex idx = static_cast<UnitIndex>(i);
+      JsonObject k = kegs.add<JsonObject>();
+      k["configured"] = strlen(myConfig.getBrewGraphToken(idx)) > 0;
+      k[PARAM_PUSH_AGE] = abs(
+          static_cast<int32_t>((millis() - brewGraph->getLastTimeStamp(idx))));
+      k[PARAM_PUSH_STATUS] = brewGraph->getLastStatus(idx);
+      k[PARAM_PUSH_CODE] = brewGraph->getLastError(idx);
+      k[PARAM_PUSH_RESPONSE] = brewGraph->getLastResponse(idx);
+      k[PARAM_PUSH_USED] = brewGraph->hasRun(idx);
+    }
   }
 
   // Brewspy

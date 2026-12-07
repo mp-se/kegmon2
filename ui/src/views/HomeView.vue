@@ -109,14 +109,13 @@
           </BsCard>
         </div>
 
-        <div
-          class="col-md-4"
-          v-if="status.brewgraph && (config.brewgraph_tokens || []).some((token) => token != '')"
-        >
-          <BsCard header="Push" color="secondary" title="BrewGraph">
-            <p class="text-center">{{ pushBrewGraph }}</p>
-          </BsCard>
-        </div>
+        <template v-for="(keg, index) in brewGraphKegs" :key="'bg' + index">
+          <div class="col-md-4" v-if="keg.configured">
+            <BsCard header="Push" color="secondary" :title="'BrewGraph keg ' + (index + 1)">
+              <p class="text-center">{{ pushBrewGraph(keg) }}</p>
+            </BsCard>
+          </div>
+        </template>
 
         <div class="col-md-4">
           <BsCard header="Device" title="WIFI">
@@ -192,12 +191,23 @@ const getTapClass = () => {
   return 'col-md-12'
 }
 
+// Format an age in milliseconds as e.g. "45s", "12m 5s", "3h 2m" or "2d 4h".
+const formatAge = (ms) => {
+  const s = Math.max(0, Math.round(ms / 1000))
+  if (s < 60) return s + 's'
+  const m = Math.floor(s / 60)
+  if (m < 60) return m + 'm ' + (s % 60) + 's'
+  const h = Math.floor(m / 60)
+  if (h < 24) return h + 'h ' + (m % 60) + 'm'
+  return Math.floor(h / 24) + 'd ' + (h % 24) + 'h'
+}
+
 const pushHomeAssistant = computed(() => {
   if (status.ha.push_used) {
     return (
       'Updated ' +
-      new Number(status.ha.push_age / 1000).toFixed(0) +
-      's ago, ' +
+      formatAge(status.ha.push_age) +
+      ' ago, ' +
       (status.ha.push_status ? 'Success' : 'Failed, error ' + status.ha.push_code)
     )
   }
@@ -209,8 +219,8 @@ const pushBrewspy = computed(() => {
   if (status.brewspy.push_used) {
     return (
       'Updated ' +
-      new Number(status.brewspy.push_age / 1000).toFixed(0) +
-      's ago, ' +
+      formatAge(status.brewspy.push_age) +
+      ' ago, ' +
       (status.brewspy.push_status ? 'Success' : 'Failed, error ' + status.brewspy.push_code)
     )
   }
@@ -218,18 +228,18 @@ const pushBrewspy = computed(() => {
   return 'Not updated'
 })
 
-const pushBrewGraph = computed(() => {
-  if (status.brewgraph?.push_used) {
-    return (
-      'Updated ' +
-      new Number(status.brewgraph.push_age / 1000).toFixed(0) +
-      's ago, ' +
-      (status.brewgraph.push_status ? 'Success' : 'Failed, error ' + status.brewgraph.push_code)
-    )
-  }
+// Status is reported per keg since each keg has its own token.
+const brewGraphKegs = computed(() => status.brewgraph?.kegs || [])
 
-  return 'Not updated'
-})
+const pushBrewGraph = (keg) => {
+  if (!keg.push_used) return 'Not updated'
+  return (
+    'Updated ' +
+    formatAge(keg.push_age) +
+    ' ago, ' +
+    (keg.push_status ? 'Success' : 'Failed, error ' + keg.push_code)
+  )
+}
 
 const pushBarhelper = computed(() => {
   if (status.barhelper.push_used) {
@@ -252,8 +262,8 @@ const pushBarhelper = computed(() => {
 
     return (
       'Updated ' +
-      new Number(status.barhelper.push_age / 1000).toFixed(0) +
-      's ago, ' +
+      formatAge(status.barhelper.push_age) +
+      ' ago, ' +
       (status.barhelper.push_status ? 'Success' : 'Failed, error ' + status.barhelper.push_code) +
       ', ' +
       message

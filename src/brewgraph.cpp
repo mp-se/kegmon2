@@ -76,8 +76,8 @@ void BrewGraph::sendPourInformation(UnitIndex idx, float pourVol,
   const String response = _push->sendHttpPost(
       payload, getApiUrl(BREWGRAPH_API).c_str(),
       "Content-Type: application/json", "");
-  updateStatus(response);
-  Log.info(F("BGRF: Response code %d." CR), _lastHttpError);
+  updateStatus(idx, response);
+  Log.info(F("BGRF: Response code %d." CR), _kegStatus[kegIdx].httpError);
 }
 
 void BrewGraph::sendKegInformation(UnitIndex idx, float kegVol,
@@ -103,8 +103,8 @@ void BrewGraph::sendKegInformation(UnitIndex idx, float kegVol,
   const String response = _push->sendHttpPost(
       payload, getApiUrl(BREWGRAPH_API).c_str(),
       "Content-Type: application/json", "");
-  updateStatus(response);
-  Log.info(F("BGRF: Response code %d." CR), _lastHttpError);
+  updateStatus(idx, response);
+  Log.info(F("BGRF: Response code %d." CR), _kegStatus[kegIdx].httpError);
 }
 
 bool BrewGraph::getBeerInformation(JsonObject& obj, UnitIndex idx) {
@@ -126,6 +126,7 @@ bool BrewGraph::getBeerInformation(JsonObject& obj, UnitIndex idx) {
   const String response = _push->sendHttpPost(
       payload, getApiUrl(BREWGRAPH_BEER_API).c_str(),
       "Content-Type: application/json", "");
+  updateStatus(idx, response);
   if (!_push->wasLastSuccessful()) return false;
 
   JsonDocument beer;
@@ -138,10 +139,12 @@ bool BrewGraph::getBeerInformation(JsonObject& obj, UnitIndex idx) {
   return true;
 }
 
-void BrewGraph::updateStatus(const String& response) {
-  _lastTimestamp = millis();
-  _lastStatus = _push->wasLastSuccessful();
-  _lastHttpError = _push->getLastResponseCode();
-  _lastResponse = response.substring(0, 160);
-  _hasRun = true;
+void BrewGraph::updateStatus(UnitIndex idx, const String& response) {
+  KegStatus& st = _kegStatus[idx];
+  st.timestamp = millis();
+  st.success = _push->wasLastSuccessful();
+  st.httpError = _push->getLastResponseCode();
+  st.response = response.substring(0, 160);
+  st.hasRun = true;
+  _lastIdx = idx;
 }
