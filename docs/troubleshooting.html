@@ -1,0 +1,554 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="">
+  <head><meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width,initial-scale=1"/>
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="genindex.html" /><link rel="search" title="Search" href="search.html" /><link rel="next" title="Q &amp; A" href="q_and_a.html" /><link rel="prev" title="Development" href="development.html" />
+
+    <!-- Generated with Sphinx 7.1.2 and Furo 2024.08.06 -->
+        <title>Troubleshooting - Kegmon 2.0.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=354aac6f" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=302659d7" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f8f8f8;
+  --color-code-foreground: black;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc">
+<label class="overlay sidebar-overlay" for="__navigation">
+  <div class="visually-hidden">Hide navigation sidebar</div>
+</label>
+<label class="overlay toc-overlay" for="__toc">
+  <div class="visually-hidden">Hide table of contents sidebar</div>
+</label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <div class="visually-hidden">Toggle site navigation sidebar</div>
+        <i class="icon"><svg><use href="#svg-menu"></use></svg></i>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">Kegmon 2.0.0</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle">
+          <div class="visually-hidden">Toggle Light / Dark / Auto color theme</div>
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <div class="visually-hidden">Toggle table of contents sidebar</div>
+        <i class="icon"><svg><use href="#svg-toc"></use></svg></i>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo" src="_static/kegmon_logo.png" alt="Logo"/>
+  </div>
+  
+  <span class="sidebar-brand-text">Kegmon 2.0.0</span>
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="functionality.html">Functionality</a></li>
+<li class="toctree-l1"><a class="reference internal" href="releases.html">Releases</a></li>
+<li class="toctree-l1"><a class="reference internal" href="building.html">Building a device</a></li>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Software Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Configuration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="license.html">Licence</a></li>
+<li class="toctree-l1"><a class="reference internal" href="development.html">Development</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="q_and_a.html">Q &amp; A</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          
+
+<div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle">
+              <div class="visually-hidden">Toggle Light / Dark / Auto color theme</div>
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <div class="visually-hidden">Toggle table of contents sidebar</div>
+            <i class="icon"><svg><use href="#svg-toc"></use></svg></i>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="troubleshooting">
+<h1>Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permalink to this heading">¶</a></h1>
+<p>This page helps you find out why a scale will not calibrate or shows wrong
+weights. Most problems are in the load cell, its cable or the soldering, not in
+the firmware, so the guide goes from what you see in the log to what to measure.</p>
+<p>What you need: a multimeter (resistance and DC voltage, with a millivolt range),
+a known weight and the serial log or the log page in the web interface.</p>
+<section id="symptoms-and-what-they-mean">
+<h2>Symptoms and what they mean<a class="headerlink" href="#symptoms-and-what-they-mean" title="Permalink to this heading">¶</a></h2>
+<div class="table-wrapper colwidths-given docutils container">
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 40.0%" />
+<col style="width: 60.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>What you see</p></th>
+<th class="head"><p>Likely cause</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Calibration “completes” but the weight jumps between several kg, even
+with nothing on the scale</p></td>
+<td><p>The scale saw no signal change between tare and the known weight, so the
+saved factor is far too small. See <a class="reference internal" href="#calibration-gives-a-tiny-factor">Calibration gives a tiny factor</a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Log shows <code class="docutils literal notranslate"><span class="pre">Load</span> <span class="pre">cell</span> <span class="pre">error</span> <span class="pre">-</span> <span class="pre">reason=2</span></code> followed by <code class="docutils literal notranslate"><span class="pre">Load</span> <span class="pre">cell</span> <span class="pre">signal</span>
+<span class="pre">recovered</span></code>, repeating</p></td>
+<td><p>Reading is outside ±50 kg (<code class="docutils literal notranslate"><span class="pre">reason=2</span></code>). This is the usual result of a
+wrong factor, not a failing load cell.</p></td>
+</tr>
+<tr class="row-even"><td><p>State keeps changing between <code class="docutils literal notranslate"><span class="pre">InvalidWeight</span></code>, <code class="docutils literal notranslate"><span class="pre">Settling</span></code>,
+<code class="docutils literal notranslate"><span class="pre">KegAbsent</span></code> and <code class="docutils literal notranslate"><span class="pre">ReplacingKeg</span></code> with nothing touching the scale</p></td>
+<td><p>Same cause: noise multiplied by a far too small factor.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Calibration wizard stops with “did not result in a stable scale”</p></td>
+<td><p>The scale never reached <code class="docutils literal notranslate"><span class="pre">Stable</span></code> after the factor step. Fix the signal
+first, then start over.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">HX711</span> <span class="pre">not</span> <span class="pre">responding,</span> <span class="pre">disabling</span> <span class="pre">interface</span></code> at startup</p></td>
+<td><p>The HX711 is not detected. Check the module, its power and the data and
+clock connections.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="calibration-gives-a-tiny-factor">
+<h2>Calibration gives a tiny factor<a class="headerlink" href="#calibration-gives-a-tiny-factor" title="Permalink to this heading">¶</a></h2>
+<p>During calibration the log line to look at is:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">SCAL</span><span class="p">:</span> <span class="n">HX711</span> <span class="n">Detecting</span> <span class="n">factor</span> <span class="k">for</span> <span class="n">weight</span> <span class="mf">6.10</span><span class="p">,</span> <span class="n">raw</span> <span class="mf">15.57</span><span class="p">,</span> <span class="n">factor</span> <span class="mf">2.55</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">raw</span></code> is the reading with the zero offset removed. With a working load cell and
+a real weight it is large, typically thousands or more, and the factor is of the
+same order. If <code class="docutils literal notranslate"><span class="pre">raw</span></code> is close to zero (a few counts up or down, even negative)
+the scale did not see the weight at all. Fix the signal before trying again; a
+factor from such a run is not usable.</p>
+<p>Check these first, in order:</p>
+<ol class="arabic simple">
+<li><p>The scale was <strong>empty</strong> when you tared, and the weight was placed on it
+<strong>after</strong> the tare completed.</p></li>
+<li><p>The weight rests on the load cell, in the direction the cell is made to
+measure (follow the arrow on the cell), not on the frame.</p></li>
+<li><p>The calibration view shows the right scale. Scale 1 is the first choice.</p></li>
+<li><p>The cell is connected to the right jack and the plug is fully seated.</p></li>
+</ol>
+<p>If these are right and the value is still near zero, measure the hardware as
+described below.</p>
+</section>
+<section id="measuring-the-load-cell-path">
+<h2>Measuring the load cell path<a class="headerlink" href="#measuring-the-load-cell-path" title="Permalink to this heading">¶</a></h2>
+<p>Work from the cell to the HX711. Each step rules out one part. Compare against a
+slot that works whenever possible: swapping a cell or a cable between two slots
+quickly shows whether the fault follows the cell, the cable or the board.</p>
+<p>Pinout of the RJ45 jacks on the controller board:</p>
+<div class="table-wrapper colwidths-given docutils container">
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 15.0%" />
+<col style="width: 25.0%" />
+<col style="width: 60.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Jack pin</p></th>
+<th class="head"><p>Signal</p></th>
+<th class="head"><p>Goes to HX711 pad</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>1, 7</p></td>
+<td><p>GND</p></td>
+<td><p>GND</p></td>
+</tr>
+<tr class="row-odd"><td><p>2</p></td>
+<td><p>3.3 V</p></td>
+<td><p>VCC</p></td>
+</tr>
+<tr class="row-even"><td><p>3</p></td>
+<td><p>BLK (E−)</p></td>
+<td><p>BLK</p></td>
+</tr>
+<tr class="row-odd"><td><p>4</p></td>
+<td><p>GRN (A+)</p></td>
+<td><p>GRN</p></td>
+</tr>
+<tr class="row-even"><td><p>5</p></td>
+<td><p>WHT (A−)</p></td>
+<td><p>WHT</p></td>
+</tr>
+<tr class="row-odd"><td><p>6</p></td>
+<td><p>RED (E+)</p></td>
+<td><p>RED</p></td>
+</tr>
+<tr class="row-even"><td><p>8</p></td>
+<td><p>Temperature sensor data</p></td>
+<td><p>not used by the HX711</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Colours follow the usual cell wiring: red and black are the excitation, white and
+green are the signal. Verify against your cell if the colours differ.</p>
+<section id="excitation-voltage">
+<h3>1. Excitation voltage<a class="headerlink" href="#excitation-voltage" title="Permalink to this heading">¶</a></h3>
+<p>With power on and the cell plugged in, measure between jack pin 6 (RED) and
+pin 3 (BLK). It should read about 3.3 V. If not, check VCC and GND on the HX711
+module and the solder joints of the jack.</p>
+</section>
+<section id="signal-wires">
+<h3>2. Signal wires<a class="headerlink" href="#signal-wires" title="Permalink to this heading">¶</a></h3>
+<p>Measure WHT and GRN each against GND. Both should be about half the excitation
+voltage (around 1.6 V) and close to each other. A wire at 0 V or at 3.3 V is
+shorted or open. Note that two floating inputs can also show similar voltages, so
+this test does not prove the wires are connected. Use the resistance test below.</p>
+</section>
+<section id="resistance-of-the-cell-wiring-power-off">
+<h3>3. Resistance of the cell wiring (power off)<a class="headerlink" href="#resistance-of-the-cell-wiring-power-off" title="Permalink to this heading">¶</a></h3>
+<p>With the cell plugged in and the power off, measure between the <strong>board-side jack
+pins</strong>:</p>
+<div class="table-wrapper colwidths-given docutils container">
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 40.0%" />
+<col style="width: 60.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Between</p></th>
+<th class="head"><p>Expected</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>RED and BLK (pins 6 and 3)</p></td>
+<td><p>the cell’s resistance, typically a few hundred ohms to about 1 kΩ</p></td>
+</tr>
+<tr class="row-odd"><td><p>WHT and GRN (pins 5 and 4)</p></td>
+<td><p>similar value</p></td>
+</tr>
+<tr class="row-even"><td><p>RED and WHT, RED and GRN</p></td>
+<td><p>similar value</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The exact numbers vary with the cell. Compare with a slot that works, using the
+same cell. An open reading (the meter shows megohms or “OL”) on one pair means a
+broken connection somewhere in that wire pair. Wiggle the plug and the cable
+while measuring: a reading that jumps points to a poor contact.</p>
+</section>
+<section id="find-where-the-break-is">
+<h3>4. Find where the break is<a class="headerlink" href="#find-where-the-break-is" title="Permalink to this heading">¶</a></h3>
+<p>If one pair is open, probe from the jack towards the HX711 and from the cell
+towards the jack:</p>
+<ul class="simple">
+<li><p><strong>Cell plug to jack pins on the board.</strong> Measure at the plug contacts first,
+then at the jack pins on the underside. Open here means the plug or jack
+contact is bad. Reseat the plug, check that no contact in the jack is bent, and
+that no gold contact in the plug is pushed back.</p></li>
+<li><p><strong>Jack pin to HX711 pad.</strong> Measure continuity between the jack pin and the pad
+(see the table above). Open here is a cold joint or a damaged trace. Re-solder
+the jack and the HX711 socket pins.</p></li>
+<li><p><strong>Across the HX711 pads.</strong> If the wiring is fine up to the pads but the scale
+still reads nothing, try another HX711 module in the same slot.</p></li>
+</ul>
+</section>
+<section id="signal-under-load">
+<h3>5. Signal under load<a class="headerlink" href="#signal-under-load" title="Permalink to this heading">¶</a></h3>
+<p>With excitation and continuity confirmed, measure between WHT and GRN in
+millivolts, at the jack. Unloaded the voltage is a few millivolts or less. When
+you press on the platform or add the weight it should change by about 1 mV or
+more. If it moves at the jack but the firmware reads nothing, the problem is
+after the jack (trace, socket or HX711 module). If it does not move, the cell is
+not loaded correctly or is damaged.</p>
+</section>
+</section>
+<section id="why-a-fault-can-look-inconsistent">
+<h2>Why a fault can look inconsistent<a class="headerlink" href="#why-a-fault-can-look-inconsistent" title="Permalink to this heading">¶</a></h2>
+<p>A single bad contact can make the problem depend on the combination of cell,
+cable and jack. For example, a cell that fails in one slot but works in another,
+while a different cell works in the first slot, usually points to a marginal
+contact between that cell’s plug and that jack, not to the scale or the port.
+Measure the resistance test above in each combination and compare.</p>
+</section>
+<section id="after-the-repair">
+<h2>After the repair<a class="headerlink" href="#after-the-repair" title="Permalink to this heading">¶</a></h2>
+<ol class="arabic simple">
+<li><p>Remove everything from the scale and run the calibration wizard from the
+start (tare first, then add the known weight).</p></li>
+<li><p>Check that the logged <code class="docutils literal notranslate"><span class="pre">raw</span></code> is large and that the factor is of a sensible
+size.</p></li>
+<li><p>Verify that the displayed weight is steady with the scale empty and follows
+the weight when you add and remove it.</p></li>
+</ol>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="q_and_a.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Q &amp; A</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="development.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Development</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2022-2026, Magnus Persson
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Troubleshooting</a><ul>
+<li><a class="reference internal" href="#symptoms-and-what-they-mean">Symptoms and what they mean</a></li>
+<li><a class="reference internal" href="#calibration-gives-a-tiny-factor">Calibration gives a tiny factor</a></li>
+<li><a class="reference internal" href="#measuring-the-load-cell-path">Measuring the load cell path</a><ul>
+<li><a class="reference internal" href="#excitation-voltage">1. Excitation voltage</a></li>
+<li><a class="reference internal" href="#signal-wires">2. Signal wires</a></li>
+<li><a class="reference internal" href="#resistance-of-the-cell-wiring-power-off">3. Resistance of the cell wiring (power off)</a></li>
+<li><a class="reference internal" href="#find-where-the-break-is">4. Find where the break is</a></li>
+<li><a class="reference internal" href="#signal-under-load">5. Signal under load</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#why-a-fault-can-look-inconsistent">Why a fault can look inconsistent</a></li>
+<li><a class="reference internal" href="#after-the-repair">After the repair</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script data-url_root="./" id="documentation_options" src="_static/documentation_options.js?v=73cda6fb"></script>
+    <script src="_static/doctools.js?v=888ff710"></script>
+    <script src="_static/sphinx_highlight.js?v=4825356b"></script>
+    <script src="_static/scripts/furo.js?v=5fa4622c"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=f281be69"></script>
+    </body>
+</html>

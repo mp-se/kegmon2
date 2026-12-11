@@ -109,6 +109,7 @@ Thanks to the following projects and libraries that made KegMon possible:
    configuration
    license
    development
+   troubleshooting
    q_and_a
 
 
