@@ -2,7 +2,11 @@
 
 ## Overview
 
-Kegmon logs all system events to CSV files on the SD card for persistent event history, analysis, and debugging. Each event is logged as a single CSV row with a version number for schema compatibility and extensibility.
+Kegmon logs all system events to CSV files on the SD card for persistent event history, analysis, and debugging. Each event is one CSV row. Every row carries the data needed to explain **why** the state machine did what it did (reason code, baseline, delta, slopes, temperature), so a log can be analysed without access to the serial output.
+
+A second file, `/trace.csv`, holds a weight trace around the events that need explaining (see [Weight trace](#weight-trace)).
+
+The format is not released yet and may still change. `LOG_VERSION` stays at 1 until the first release.
 
 ## File Organization
 
@@ -10,301 +14,174 @@ Kegmon logs all system events to CSV files on the SD card for persistent event h
 
 - **Current log**: `/data.csv`
 - **Rotation files**: `/data1.csv`, `/data2.csv`, `/data3.csv`
-- **File size limit**: 16 KB (configurable via `MAX_LOG_FILE_SIZE`)
+- **File size limit**: 32 KB (configurable via `MAX_LOG_FILE_SIZE`)
 - **Max rotated files**: 4 files total (configurable via `MAX_LOG_FILES`)
 
 ### File Rotation Behavior
 
-When `/data.csv` exceeds 16 KB:
+When `/data.csv` exceeds the size limit:
 1. `/data3.csv` is deleted (oldest)
 2. `/data2.csv` → `/data3.csv`
 3. `/data1.csv` → `/data2.csv`
 4. `/data.csv` → `/data1.csv`
 5. New empty `/data.csv` is created
 
-This ensures you always have the 4 most recent log files with recent events accessible in `/data.csv`.
-
 ## CSV Format
 
-### Structure: Version Per Row
-
-Each row contains a version number as the first column for schema evolution:
+Rows have exactly **25 columns**. Rows written by earlier firmware (18 columns) are skipped by the UI parser.
 
 ```
-Version,Timestamp,Scale,EventType,StableWeight,StableVolume,PrePourWeight,PostPourWeight,PourWeight,PourVolume,DurationMs,AvgSlope,PrevWeight,CurrWeight,SignalErrorReason,SignalQuality,Variance,ConsecutiveErrors
+Version,Timestamp,Scale,EventType,BootId,UptimeMs,WeightKg,BaselineKg,DeltaKg,StableVolumeL,PrePourKg,PostPourKg,PourKg,PourVolumeL,DurationMs,SlopeAvg,SlopePeak,SlopeTrigger,Reason,TempC,RawKg,SignalQuality,VarianceKg,ConsecutiveErrors,RepeatCount
 ```
 
 ### Column Definitions
 
 | # | Column | Type | Description | Units |
 |---|--------|------|-------------|-------|
-| 1 | **Version** | int | Schema version for parser evolution | - |
-| 2 | **Timestamp** | string | ISO 8601 datetime (RTC-based) | YYYY-MM-DD HH:MM:SS |
+| 1 | **Version** | int | Schema version (stays 1 while unreleased) | - |
+| 2 | **Timestamp** | string | RTC based datetime | YYYY-MM-DD HH:MM:SS |
 | 3 | **Scale** | int | Scale/unit number (1-4 for U1-U4) | - |
 | 4 | **EventType** | string | Event type name | - |
-| 5 | **StableWeight** | float | Baseline weight when stable detected | kg |
-| 6 | **StableVolume** | float | Calculated volume at stable baseline | L |
-| 7 | **PrePourWeight** | float | Weight before pour started | kg |
-| 8 | **PostPourWeight** | float | Weight after pour completed | kg |
-| 9 | **PourWeight** | float | Weight change during pour | kg |
-| 10 | **PourVolume** | float | Volume change during pour | L |
-| 11 | **DurationMs** | uint64 | Event duration (stabilization or pour) | milliseconds |
-| 12 | **AvgSlope** | float | Average pour rate | kg/sec |
-| 13 | **PrevWeight** | float | Previous weight (for KEG_REMOVED) | kg |
-| 14 | **CurrWeight** | float | Current weight (for KEG_REPLACED) | kg |
-| 15 | **SignalErrorReason** | string | Error type (for LOAD_CELL_ERROR/RECOVERED) | - |
-| 16 | **SignalQuality** | uint8 | Signal quality percentage | 0-100 |
-| 17 | **Variance** | float | Reading variance | kg² |
-| 18 | **ConsecutiveErrors** | uint16 | Error count | - |
+| 5 | **BootId** | uint | Boot counter, incremented on every start (kept in NVS) | - |
+| 6 | **UptimeMs** | uint | Monotonic time since boot at the event | milliseconds |
+| 7 | **WeightKg** | float | Filtered weight at the event (for `STABLE_LEVEL` the new baseline, for `POUR_COMPLETED` the settled weight) | kg |
+| 8 | **BaselineKg** | float | The weight the change is measured against (previous stable level, pre-pour weight, previous keg weight) | kg |
+| 9 | **DeltaKg** | float | `WeightKg - BaselineKg` | kg |
+| 10 | **StableVolumeL** | float | Volume at the stable baseline (`STABLE_LEVEL` only) | L |
+| 11 | **PrePourKg** | float | Weight before the pour started | kg |
+| 12 | **PostPourKg** | float | Weight after the pour (`POUR_CANCELLED`: weight when cancelled) | kg |
+| 13 | **PourKg** | float | Weight change during the pour | kg |
+| 14 | **PourVolumeL** | float | Volume change during the pour | L |
+| 15 | **DurationMs** | uint64 | Stabilization time (`STABLE_LEVEL`) or time in the pour | milliseconds |
+| 16 | **SlopeAvg** | float | Average slope the pour detection works on (see note below) | kg/sec |
+| 17 | **SlopePeak** | float | Steepest instantaneous slope since the slope window was reset | kg/sec |
+| 18 | **SlopeTrigger** | float | Instantaneous slope at the moment of the event | kg/sec |
+| 19 | **Reason** | string | Decision code that produced the event (see [Reason codes](#reason-codes)) | - |
+| 20 | **TempC** | float | Temperature of the scale's sensor, empty when unavailable | °C |
+| 21 | **RawKg** | float | Unfiltered reading at the event | kg |
+| 22 | **SignalQuality** | uint8 | Signal quality percentage | 0-100 |
+| 23 | **VarianceKg** | float | Reading variance (load cell events) | kg |
+| 24 | **ConsecutiveErrors** | uint16 | Error count (load cell events) | - |
+| 25 | **RepeatCount** | uint16 | Repeats collapsed into this row (see [Thinning of repeated events](#thinning-of-repeated-events)) | - |
 
-### Empty Fields
+Columns that do not apply to an event are logged as `0` (or empty for `Reason` and `TempC`).
 
-Columns that don't apply to an event are left empty (consecutive commas), maintaining uniform row structure for easy CSV parsing.
+> **Note on SlopeAvg:** the average accumulates every slope sample since the last slope reset, which happens when the scale enters `Stable`. After a long stable period it is close to zero and a pour barely moves it. Compare it with `SlopeTrigger` and `SlopePeak` when a pour was not detected.
 
 ## Event Types
 
-All 16 event types log with identical column structure. Relevance varies by type:
-
-### 1. SYSTEM_STARTUP
-
-Marks system initialization/restart. Use this to identify session boundaries.
-
-**Relevant Columns**: Timestamp, Scale, EventType only
-
-**Example**:
-```
-1,2026-01-18 10:00:00,1,SYSTEM_STARTUP,0,0,0,0,0,0,0,0,0,0,,0,0,0
-```
-
-### 2. SETTLING_STARTED
-
-Weight settling begins (initial stabilization from IDLE or re-stabilization after pour/change).
-
-**Relevant Columns**: Timestamp, Scale, EventType, CurrWeight, DurationMs (0)
-
-**Example**:
-```
-1,2026-01-18 10:00:05,1,SETTLING_STARTED,0,0,0,0,0,0,0,0,0,23.5,,0,0,0
-```
-
-### 3. STABLE_LEVEL
-
-Keg baseline locked, ready for pouring. Fired after a weight change once the sensor signal has remained stable (slope < ±0.0015 kg/s) for at least 6 consecutive seconds.
-
-**Relevant Columns**: Timestamp, Scale, EventType, StableWeight, StableVolume, DurationMs (will be >= 6000ms)
-
-**Example**:
-```
-1,2026-01-18 10:00:10,1,STABLE_LEVEL,24.5,73.5,0,0,0,0,6000,0,0,0,,0,0,0
-```
-
-### 4. POURING
-
-Pour detected, slope calculation and real-time volume tracking begin.
-
-**Relevant Columns**: Timestamp, Scale, EventType, PrePourWeight, AvgSlope (instantaneous)
-
-**Example**:
-```
-1,2026-01-18 10:03:15,1,POURING,24.5,0,24.5,0,0,0,0,-0.245,0,0,,0,0,0
-```
-
-### 5. WEIGHT_CHANGE_DETECTED
-
-Large weight increase detected in STABLE state (> 0.4kg), awaiting settlement confirmation.
-
-**Relevant Columns**: Timestamp, Scale, EventType, PrevWeight, CurrWeight, Variance
-
-**Example**:
-```
-1,2026-01-18 10:15:20,1,WEIGHT_CHANGE_DETECTED,0,0,0,0,0,0,0,0,23.2,23.7,,0,0.45,0
-```
-
-### 6. POUR_COMPLETED
-
-Pour finished with complete metrics.
-
-**Relevant Columns**: Timestamp, Scale, EventType, PrePourWeight, PostPourWeight, PourWeight, PourVolume, DurationMs, AvgSlope
-
-**Example**:
-```
-1,2026-01-18 10:03:25,1,POUR_COMPLETED,24.5,23.8,0.7,0.21,10000,0.0070,0,0,,0,0,0
-```
-
-### 7. KEG_REMOVED
-
-Weight dropped below minimum threshold.
-
-**Relevant Columns**: Timestamp, Scale, EventType, PrevWeight, CurrWeight
-
-**Example**:
-```
-1,2026-01-18 10:15:30,1,KEG_REMOVED,0,0,0,0,0,0,0,0,23.2,0.1,,0,0,0
-```
-
-### 8. KEG_REPLACED
-
-New keg detected, weight increased above minimum.
-
-**Relevant Columns**: Timestamp, Scale, EventType, PrevWeight, CurrWeight
-
-**Example**:
-```
-1,2026-01-18 10:15:35,1,KEG_REPLACED,0,0,0,0,0,0,0,0,0.1,19.8,,0,0,0
-```
-
-### 9. KEG_ABSENT_TIMEOUT
-
-Periodic reminder that keg has been absent for 30+ seconds (fires in KEG_ABSENT state every 30-second cycle).
-
-**Relevant Columns**: Timestamp, Scale, EventType, DurationMs, CurrWeight
-
-**Example**:
-```
-1,2026-01-18 10:16:00,1,KEG_ABSENT_TIMEOUT,0,0,0,0,0,0,30000,0,0,0.3,,0,0,0
-```
-
-### 10. INVALID_WEIGHT
-
-Sensor reading outside valid range (±50kg for HX711).
-
-**Relevant Columns**: Timestamp, Scale, EventType only
-
-**Example**:
-```
-1,2026-01-18 10:25:48,2,INVALID_WEIGHT,0,0,0,0,0,0,0,0,0,0,,0,0,0
-```
-
-### 11. LOAD_CELL_ERROR
-
-Signal lost or became unreliable (timeout, NAN, stuck value, noise, etc.).
-
-**Relevant Columns**: Timestamp, Scale, EventType, SignalErrorReason, SignalQuality, Variance, ConsecutiveErrors
-
-**Example**:
-```
-1,2026-01-18 10:22:15,2,LOAD_CELL_ERROR,0,0,0,0,0,0,0,0,0,0,TIMEOUT,25,0.85,3
-```
-
-### 12. LOAD_CELL_RECOVERED
-
-Signal restored to normal operation (signal quality > 80% and clean reads).
-
-**Relevant Columns**: Timestamp, Scale, EventType, SignalQuality, Variance
-
-**Example**:
-```
-1,2026-01-18 10:22:20,2,LOAD_CELL_RECOVERED,0,0,0,0,0,0,0,0,0,0,,95,0.02,0
-```
-
-### 13. SENSOR_RECOVERED
-
-Weight returned to valid range after being in INVALID_WEIGHT state.
-
-**Relevant Columns**: Timestamp, Scale, EventType, CurrWeight
-
-**Example**:
-```
-1,2026-01-18 10:26:05,2,SENSOR_RECOVERED,0,0,0,0,0,0,0,0,0,21.5,,0,0,0
-```
-
-### 14. CALIBRATION_NEEDED
-
-Scale calibration missing (scale factor == 0.0f).
-
-**Relevant Columns**: Timestamp, Scale, EventType only
-
-**Example**:
-```
-1,2026-01-18 10:26:00,3,CALIBRATION_NEEDED,0,0,0,0,0,0,0,0,0,0,,0,0,0
-```
-
-### 15. CALIBRATION_COMPLETE
-
-Calibration successfully completed. System ready for weight monitoring.
-
-**Relevant Columns**: Timestamp, Scale, EventType only
-
-**Example**:
-```
-1,2026-01-18 10:26:10,3,CALIBRATION_COMPLETE,0,0,0,0,0,0,0,0,0,0,,0,0,0
-```
-
-### 16. DISABLED
-
-Scale unit disabled at startup because ADC hardware (HX711) was not found. This is a permanent state for the session.
-
-**Relevant Columns**: Timestamp, Scale, EventType only
-
-**Example**:
-```
-1,2026-01-18 10:00:01,4,DISABLED,0,0,0,0,0,0,0,0,0,0,,0,0,0
-```
-
-## Signal Error Reasons
-
-Used in LOAD_CELL_ERROR events:
-
-| Reason | Description |
-|--------|-------------|
-| TIMEOUT | HX711 read timeout, no data from sensor |
-| NAN_VALUE | Sensor returned NaN (not a number) |
-| OUT_OF_RANGE | Reading exceeds ±50kg sensor limits |
-| STUCK_VALUE | Same value repeated, zero variance |
-| PHANTOM_SPIKE | Unexplained large jump between reads (> 0.5kg), EMI artifact |
-| EXCESSIVE_NOISE | Jitter beyond acceptable threshold |
-| CALIBRATION_INVALID | Scale factor or offset not properly set |
+| Event | Meaning |
+|---|---|
+| `SYSTEM_STARTUP` | System start. `Reason` is `<reset reason>;<firmware version>`, e.g. `POWERON;2.0.0`. A new `BootId` starts here. |
+| `SETTLING_STARTED` | Entered `Settling` (initial, after an unrealistic drop, after a sensor error). |
+| `STABLE_LEVEL` | New baseline locked. `DeltaKg` is the move against the previous `STABLE_LEVEL`. |
+| `POURING` | Pour started (`SLOPE_TRIGGER`). Always closed by `POUR_COMPLETED` or `POUR_CANCELLED` (see exceptions below). |
+| `POUR_COMPLETED` | Pour accepted. `PrePourKg`, `PostPourKg`, `PourKg`, `PourVolumeL`, `DurationMs`. `Reason` tells how the pour was ended. |
+| `POUR_CANCELLED` | `POURING` ended without a valid pour. `Reason` tells why, `DeltaKg` is how far the weight moved. |
+| `WEIGHT_CHANGE_DETECTED` | A level change that is not a pour: a large increase or a slow decrease. `BaselineKg`, `WeightKg`, `DeltaKg`, `Reason`. |
+| `KEG_REMOVED` / `KEG_REPLACED` | Weight dropped below / returned above the absent threshold. `BaselineKg` is the previous weight. |
+| `KEG_ABSENT_TIMEOUT` | Keg still absent. Thinned out, `RepeatCount` is the number of 30 s periods. |
+| `INVALID_WEIGHT` / `SENSOR_RECOVERED` | Reading out of range / back in range. |
+| `LOAD_CELL_ERROR` / `LOAD_CELL_RECOVERED` | Signal lost / restored. `Reason` is `<code>:<sensor error>`, e.g. `SIGNAL_LOST:TIMEOUT`. |
+| `CALIBRATION_NEEDED` / `CALIBRATION_COMPLETE` | Scale factor missing / set. |
+| `HARDWARE_DISABLED` | ADC not found at startup. |
+
+A `POURING` always gets a closing event, except when the device restarts during the pour. A `SYSTEM_STARTUP` with a higher `BootId` after an unclosed `POURING` explains that case.
+
+### Reason codes
+
+| Event | Reason | Meaning |
+|---|---|---|
+| `SETTLING_STARTED` | `INIT` | First settle after start or calibration |
+| | `UNREALISTIC_SLOPE` | Pour slope steeper than the realistic limit, treated as item removal |
+| `STABLE_LEVEL` | `SLOPE_STABLE` | Slope stayed near zero for the stabilization time |
+| | `STABLE_TIMEOUT` | Extended (5×) timeout reached |
+| | `POUR_CANCELLED` | Level restored after a cancelled pour |
+| | `KEG_REPLACEMENT_SETTLED` | New keg settled |
+| `POURING` | `SLOPE_TRIGGER` | Fast filter slope crossed the pour threshold within realistic bounds |
+| `POUR_COMPLETED` | `SLOPE_STABLE` / `STABLE_TIMEOUT` | Pour ended by stabilization (as above) |
+| | `POUR_TIMEOUT` | Pour duration limit reached while the weight was still falling |
+| `POUR_CANCELLED` | `UNREALISTIC_SLOPE` | Drop too steep for a pour |
+| | `DROP_TOO_SMALL` | Total drop below the level decrease threshold |
+| | `KEG_REMOVED` | Weight fell below the absent threshold |
+| | `INVALID_WEIGHT` | Reading went out of range |
+| `WEIGHT_CHANGE_DETECTED` | `LARGE_INCREASE` | Weight rose by the increase threshold or more, confirmed by 3 readings |
+| | `SLOW_DECREASE` | Weight fell by the decrease threshold or more without triggering a pour, confirmed by 3 readings. **Not recorded as a pour.** |
+| `KEG_REMOVED` | `WEIGHT_BELOW_THRESHOLD` | Weight below the absent threshold |
+| `KEG_REPLACED` | `WEIGHT_PRESENT` | Weight back above the threshold |
+| `KEG_ABSENT_TIMEOUT` | `KEG_ABSENT` | |
+| `INVALID_WEIGHT` | `WEIGHT_OUT_OF_RANGE` | |
+| `SENSOR_RECOVERED` | `WEIGHT_VALID` | |
+| `LOAD_CELL_ERROR` | `SIGNAL_LOST:<error>` | Sensor error: `TIMEOUT`, `NAN_VALUE`, `OUT_OF_RANGE`, `STUCK_VALUE`, `PHANTOM_SPIKE`, `EXCESSIVE_NOISE`, `CALIBRATION_INVALID` |
+| `LOAD_CELL_RECOVERED` | `SIGNAL_RESTORED[:<error>]` | |
+| `CALIBRATION_NEEDED` | `SCALE_FACTOR_ZERO` | |
+| `CALIBRATION_COMPLETE` | `SCALE_FACTOR_SET` | |
+| `SYSTEM_STARTUP` | `<reset reason>;<version>` | `POWERON`, `SW`, `PANIC`, `INT_WDT`, `TASK_WDT`, `WDT`, `BROWNOUT`, ... |
+
+## Thinning of repeated events
+
+To keep the rotating files from filling up with identical rows (an empty scale used to log 2 rows per minute):
+
+- **`KEG_ABSENT_TIMEOUT`** is logged after 1, 2, 4, 8 and 16 periods of 30 s (30 s to 8 min), then every 20 periods (10 min). `RepeatCount` is the number of periods the keg has been absent. A day without a keg gives about 150 rows instead of 2880.
+- **`LOAD_CELL_ERROR` / `LOAD_CELL_RECOVERED`** are logged at most once per minute per scale, except that a `LOAD_CELL_RECOVERED` is always logged when the last logged load cell event was an error. `RepeatCount` is the number of events suppressed since the previous logged one. A suppressed first error of a short outage is not logged.
 
 ## Timestamps
 
-- **Format**: ISO 8601 datetime (`YYYY-MM-DD HH:MM:SS`)
-- **Source**: RTC (Real-Time Clock via NTP WiFi sync)
-- **Baseline**: System startup time (captured in first event)
-- **Accuracy**: ±1 second (resolution is per-second in CSV, millisecond tracking in device)
+- **Format**: `YYYY-MM-DD HH:MM:SS`, from the RTC (NTP) with the uptime offset from `SYSTEM_STARTUP` applied
+- **Accuracy**: ±1 second
+- **Ordering**: use `BootId`, then `UptimeMs`. The RTC time can jump when NTP syncs after boot and rotated files are not in time order.
 
-## Version Strategy
+## Weight trace
 
-The schema version number enables backward-compatible changes:
+`/trace.csv` (rotated to `/trace1.csv` at 64 KB) records the weight around events that need explaining, so a level change can be classified as a step, a ramp or slow drift.
 
-- **v1**: Current format (18 columns)
-- **v2+**: Future enhancements can add columns without breaking parsers reading v1 data
+Triggers: `WEIGHT_CHANGE_DETECTED`, `POURING`, `POUR_CANCELLED`, `KEG_REMOVED`.
 
-## Example Analysis
-
-### Session Example
+For each trigger the readings of the **30 s before** and the **30 s after** are written (a trigger inside an open window extends it). The scale task keeps the last 320 readings per scale in RAM (about 14 kB in total) and the main loop writes them to the card in batches.
 
 ```
-1,2026-01-18 10:00:00,1,SYSTEM_STARTUP,0,0,0,0,0,0,0,0,0,0,,0,0,0
-1,2026-01-18 10:00:06,1,STABLE_LEVEL,24.5,73.5,0,0,0,0,6000,0,0,0,,0,0,0
-1,2026-01-18 10:03:15,1,POURING,24.5,0,24.5,0,0,0,0,0.0245,0,0,,0,0,0
-1,2026-01-18 10:03:25,1,POUR_COMPLETED,24.5,23.8,0.7,0.21,10000,0.0070,0,0,,0,0,0
-1,2026-01-18 10:03:32,1,STABLE_LEVEL,23.8,71.4,0,0,0,0,6000,0,0,0,,0,0,0
+BootId,UptimeMs,Scale,TriggerEvent,RelMs,WeightKg,RawKg
+7,1234500,1,WEIGHT_CHANGE_DETECTED,-29900,12.1342,12.1351
+...
+7,1234500,1,WEIGHT_CHANGE_DETECTED,0,12.0012,12.0025
 ```
 
-Reading this:
-- System started at 10:00:00
-- Scale 1 baseline locked at 24.5 kg (73.5 L) after 6 seconds of sustained stability
-- Pour detected at 10:03:15
-- Pour complete at 10:03:25: 0.7 kg poured (0.21 L) over 10 seconds at 0.007 kg/sec
-- New baseline at 23.8 kg (71.4 L) after 6 seconds of sustained stabilization
+`RelMs` is relative to the trigger (negative = before). `WeightKg` is the filtered weight the state machine used, `RawKg` the unfiltered reading. Match a window to its event row with `BootId` and the event time.
+
+## Example
+
+Illustrative rows (values are made up to show the columns, they are not from a device):
+
+```
+1,2026-12-10 16:03:58,1,POURING,12,1203400,12.695,12.695,0,0,12.695,0,0,0,0,-0.0028,-0.0611,-0.0611,SLOPE_TRIGGER,4.3,12.7,100,0,0,0
+1,2026-12-10 16:04:59,1,POUR_COMPLETED,12,1264000,12.409,12.695,-0.286,0,12.695,12.409,0.286,0.286,60565,-0.0046,-0.0611,-0.0061,STABLE_TIMEOUT,4.3,12.41,100,0,0,0
+1,2026-12-11 16:48:02,1,WEIGHT_CHANGE_DETECTED,12,88402000,12.038,12.232,-0.194,0,0,0,0,0,0,-0.0001,-0.0035,-0.0031,SLOW_DECREASE,4.4,12.04,100,0,0,0
+1,2026-12-11 16:48:08,1,STABLE_LEVEL,12,88408000,12.038,12.232,-0.194,0,0,0,0,0,6088,0,0,0,SLOPE_STABLE,4.4,12.04,100,0,0,0
+```
+
+Reading the last two rows: a 0.194 kg drop that did not trigger a pour (`SlopeAvg` close to zero, `SlopePeak` only -0.0035 kg/s) was handled as a level change (`SLOW_DECREASE`). The weight trace around 16:48:02 shows whether it was a step or a ramp.
 
 ## Configuration
 
-Edit constants in [event_logger.hpp](src/event_logger.hpp):
+Constants in [event_logger.hpp](../src/event_logger.hpp) and [trace_logger.hpp](../src/trace_logger.hpp):
 
 ```cpp
-#define LOG_VERSION 1              // Current schema version
-#define MAX_LOG_FILE_SIZE (16 * 1024)  // 16 KB per file
-#define MAX_LOG_FILES 4            // 4 files total (data.csv + 3 rotations)
-#define LOG_BASE_FILENAME "/data"  // CSV file base name
-#define LOG_FILE_EXTENSION ".csv"  // File extension
+#define LOG_VERSION 1
+#define MAX_LOG_FILE_SIZE (32 * 1024)   // per event log file
+#define MAX_LOG_FILES 4                 // data.csv + 3 rotations
+#define LOG_BASE_FILENAME "/data"
+#define LOG_FILE_EXTENSION ".csv"
+
+#define TRACE_WINDOW_MS 30000U          // before and after a trigger
+#define TRACE_RING_SAMPLES 320          // per scale
+#define TRACE_MAX_FILE_SIZE (64 * 1024)
 ```
+
+The thinning rules are in [event_policy.hpp](../src/event_policy.hpp) and covered by `test/event_policy_test.cpp`.
 
 ## Usage
 
-The logger is initialized and called automatically:
-- **Initialization**: `setup()` → `myEventLogger.init()`
-- **Logging**: Main loop event processing → `myEventLogger.logEvent(event)`
-- **File rotation**: Automatic when size threshold exceeded
-
-No manual configuration needed unless adjusting constants.
+- **Initialization**: `setup()` → `myEventLogger.init()` (increments `BootId`)
+- **Logging**: main loop → `myEventLogger.logEvent(event)` and `myTrace.trigger(event, bootId)`
+- **Trace samples**: scale task → `myTrace.sample(...)`; main loop → `myTrace.loop()`
+- **Rotation**: automatic when the size threshold is exceeded

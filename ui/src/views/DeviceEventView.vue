@@ -147,7 +147,7 @@ const formatTimestamp = (timestamp) => {
   return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`
 }
 
-const formatEventDetails = (event) => {
+const formatCoreDetails = (event) => {
   const details = []
 
   switch (event.eventType) {
@@ -170,7 +170,10 @@ const formatEventDetails = (event) => {
       return `Started at: ${event.prePourWeight.toFixed(2)} kg`
 
     case 'WEIGHT_CHANGE_DETECTED':
-      return `Weight change: ${event.prevWeight.toFixed(2)} kg → ${event.currWeight.toFixed(2)} kg (variance: ${event.variance.toFixed(3)})`
+      return `Weight change: ${event.prevWeight.toFixed(3)} kg → ${event.currWeight.toFixed(3)} kg`
+
+    case 'POUR_CANCELLED':
+      return `Not a pour: ${event.prePourWeight.toFixed(3)} kg → ${event.postPourWeight.toFixed(3)} kg after ${(event.durationMs / 1000).toFixed(1)}s`
 
     case 'POUR_COMPLETED':
       details.push(`Poured: ${event.pourWeight.toFixed(2)} kg (${event.pourVolume.toFixed(2)} L)`)
@@ -187,7 +190,10 @@ const formatEventDetails = (event) => {
       return `Replaced: ${event.prevWeight.toFixed(2)} kg → ${event.currWeight.toFixed(2)} kg`
 
     case 'KEG_ABSENT_TIMEOUT':
-      if (event.durationMs > 0) {
+      if (event.repeatCount > 0) {
+        // One period is 30 s; repeated events are thinned out by the firmware
+        details.push(`Absent for: ${formatDuration(event.repeatCount * 30)}`)
+      } else if (event.durationMs > 0) {
         details.push(`Absent for: ${(event.durationMs / 1000).toFixed(1)}s`)
       }
       if (event.currWeight > 0) {
@@ -236,5 +242,27 @@ const formatEventDetails = (event) => {
     default:
       return 'Unknown event type'
   }
+}
+
+const formatDuration = (seconds) => {
+  if (seconds < 120) return `${seconds}s`
+  if (seconds < 7200) return `${Math.round(seconds / 60)} min`
+  return `${(seconds / 3600).toFixed(1)} h`
+}
+
+// Core text of the event plus the troubleshooting data: how far the level moved
+// against the baseline and why the firmware fired the event
+const formatEventDetails = (event) => {
+  const parts = [formatCoreDetails(event)]
+  const changes = ['STABLE_LEVEL', 'WEIGHT_CHANGE_DETECTED', 'SETTLING_STARTED', 'POUR_CANCELLED']
+  if (changes.includes(event.eventType) && Number.isFinite(event.delta) && event.delta !== 0) {
+    parts.push(`Δ ${event.delta > 0 ? '+' : ''}${event.delta.toFixed(3)} kg`)
+  }
+  if (event.reason) parts.push(`reason: ${event.reason.replace(':', ' / ')}`)
+  if (event.repeatCount > 0 && event.eventType.startsWith('LOAD_CELL')) {
+    parts.push(`${event.repeatCount} similar events suppressed`)
+  }
+  if (Number.isFinite(event.temperature)) parts.push(`${event.temperature.toFixed(1)} °C`)
+  return parts.join(' · ')
 }
 </script>

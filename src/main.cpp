@@ -36,6 +36,7 @@
 #include <sdcard_sd.hpp>
 #include <serialws.hpp>
 #include <temp_mgr.hpp>
+#include <trace_logger.hpp>
 #include <uptime.hpp>
 #include <utils.hpp>
 #include <weightvolume.hpp>
@@ -92,6 +93,9 @@ void scaleDetectionTask(void *parameter) {
         if (myScale.isConnected(idx)) {
             ScaleReadingResult res = myScale.read(idx);
             myChangeDetection.update(idx, res, currentTimeMs);
+            // Feed the weight trace ring buffer (written to SD on triggers)
+            myTrace.sample(idx, currentTimeMs,
+                           myChangeDetection.getLastWeight(idx), res.raw);
         }
     }
 
@@ -255,6 +259,9 @@ void loop() {
     // Log event to SD card
     myEventLogger.logEvent(event);
 
+    // Open a weight trace window for events that need explaining
+    myTrace.trigger(event, myEventLogger.getBootId());
+
     // Send the event to the web server for publishing
     myWebHandler.queueEvent(event);
 
@@ -343,6 +350,10 @@ void loop() {
         myPush.getHomeAssist()->sendEventState(event.unitIndex, event.type);
         break;
 
+      case ChangeDetectionEventType::POUR_CANCELLED:
+        // Diagnostic event, only logged
+        break;
+
       case ChangeDetectionEventType::SETTLING_STARTED:
       case ChangeDetectionEventType::WEIGHT_CHANGE_DETECTED:
       case ChangeDetectionEventType::KEG_ABSENT_TIMEOUT:
@@ -354,6 +365,9 @@ void loop() {
         break;
     }
   }
+
+  // Write pending weight trace samples to the SD card
+  myTrace.loop();
 
   // Handle SD card mount retries
   if (sdTimer.hasExpired()) {

@@ -21,11 +21,16 @@
  */
 #include <Arduino.h>
 
+#include <Preferences.h>
+
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <event_logger.hpp>
+#include <kegconfig.hpp>
 #include <sdcard_mmc.hpp>
 #include <sdcard_sd.hpp>
+#include <temp_mgr.hpp>
 
 EventLogger myEventLogger;
 
@@ -39,6 +44,27 @@ extern SdCardSD mySdStorage;
 void EventLogger::init() {
   _systemStartupMs = 0;
   _startupLogged = false;
+
+  // Persistent boot counter (NVS), incremented once per start
+  Preferences prefs;
+  if (prefs.begin("kegmon-log", false)) {
+    _bootId = prefs.getUInt("boot_id", 0) + 1;
+    prefs.putUInt("boot_id", _bootId);
+    prefs.end();
+  }
+}
+
+static const char* signalErrorReasonName(SignalErrorReason reason) {
+  switch (reason) {
+    case SignalErrorReason::TIMEOUT: return "TIMEOUT";
+    case SignalErrorReason::NAN_VALUE: return "NAN_VALUE";
+    case SignalErrorReason::OUT_OF_RANGE: return "OUT_OF_RANGE";
+    case SignalErrorReason::STUCK_VALUE: return "STUCK_VALUE";
+    case SignalErrorReason::PHANTOM_SPIKE: return "PHANTOM_SPIKE";
+    case SignalErrorReason::EXCESSIVE_NOISE: return "EXCESSIVE_NOISE";
+    case SignalErrorReason::CALIBRATION_INVALID: return "CALIBRATION_INVALID";
+    default: return "UNKNOWN";
+  }
 }
 
 bool EventLogger::hasCard() const {
@@ -115,93 +141,78 @@ const char* EventLogger::getEventTypeString(
 
 void EventLogger::formatEventRow(const ChangeDetectionEvent& event,
                                  char* buffer, size_t bufferSize) {
+  // Columns (25 columns, see spec/EVENT_LOGGING_FORMAT.md):
+  //  1 version        2 timestamp      3 scale          4 event_type
+  //  5 boot_id        6 uptime_ms      7 weight_kg      8 baseline_kg
+  //  9 delta_kg      10 stable_volume_l
+  // 11 pre_pour_kg   12 post_pour_kg  13 pour_kg       14 pour_volume_l
+  // 15 duration_ms   16 slope_avg     17 slope_peak    18 slope_trigger
+  // 19 reason        20 temp_c        21 raw_kg        22 signal_quality
+  // 23 variance_kg   24 consecutive_errors              25 repeat_count
   char timestamp[32];
   formatTimestamp(event, timestamp, sizeof(timestamp));
 
   const char* eventType = getEventTypeString(event.type);
-  int scale = static_cast<int>(event.unitIndex) + 1;  // U1-U4
+  const int scale = static_cast<int>(event.unitIndex) + 1;  // U1-U4
+  const bool isLoadCell =
+      event.type == ChangeDetectionEventType::LOAD_CELL_ERROR ||
+      event.type == ChangeDetectionEventType::LOAD_CELL_RECOVERED;
+  const bool isPour = event.type == ChangeDetectionEventType::POURING ||
+                      event.type == ChangeDetectionEventType::POUR_COMPLETED ||
+                      event.type == ChangeDetectionEventType::POUR_CANCELLED;
 
-  // Start with version and basic fields
-  snprintf(buffer, bufferSize, "%d,%s,%d,%s", LOG_VERSION, timestamp, scale,
-           eventType);
-
-  // Append event-specific fields (all rows have same column count for easy
-  // parsing) Columns:
-  // Version,Timestamp,Scale,EventType,StableWeight,StableVolume,
-  //          PrePourWeight,PostPourWeight,PourWeight,PourVolume,DurationMs,AvgSlope,
-  //          PrevWeight,CurrWeight,SignalErrorReason,SignalQuality,Variance,ConsecutiveErrors
-
-  // Gather all possible data fields
-  const char* emptyField = "";
-  float stableWeight = event.stable.stableWeightKg;
-  WeightVolumeConverter volumeConverter(event.unitIndex);
-  float stableVolume = volumeConverter.weightToVolume(
-      stableWeight - myConfig.getKegWeight(event.unitIndex));
-  float prePourWeight = event.pour.prePourWeightKg;
-  float postPourWeight = event.pour.postPourWeightKg;
-  float pourWeight = event.pour.pourWeightKg;
-  float pourVolume = event.pour.pourVolumeL;
+  // Stable volume is only meaningful for a stable level
+  float stableVolume = 0.0f;
   uint64_t durationMs = 0;
-  float avgSlope = event.pour.averageSlopeKgSec;
-  float prevWeight = event.weight.previousWeightKg;
-  float currWeight = event.weight.currentWeightKg;
-  const char* errorReason = emptyField;
-  uint8_t signalQuality = event.loadCell.signalQualityPercent;
-  float variance = event.loadCell.varianceKg;
-  uint16_t consecutiveErrors = event.loadCell.consecutiveErrors;
-
-  // Determine which duration to use
   if (event.type == ChangeDetectionEventType::STABLE_LEVEL) {
+    WeightVolumeConverter volumeConverter(event.unitIndex);
+    stableVolume = volumeConverter.weightToVolume(
+        event.stable.stableWeightKg - myConfig.getKegWeight(event.unitIndex));
     durationMs = event.stable.durationMs;
-  } else if (event.type == ChangeDetectionEventType::POURING ||
-             event.type == ChangeDetectionEventType::POUR_COMPLETED) {
+  } else if (isPour) {
     durationMs = event.pour.durationMs;
   }
 
-  // Determine signal error reason string
-  if (event.type == ChangeDetectionEventType::LOAD_CELL_ERROR ||
-      event.type == ChangeDetectionEventType::LOAD_CELL_RECOVERED) {
-    switch (event.loadCell.reason) {
-      case SignalErrorReason::TIMEOUT:
-        errorReason = "TIMEOUT";
-        break;
-      case SignalErrorReason::NAN_VALUE:
-        errorReason = "NAN_VALUE";
-        break;
-      case SignalErrorReason::OUT_OF_RANGE:
-        errorReason = "OUT_OF_RANGE";
-        break;
-      case SignalErrorReason::STUCK_VALUE:
-        errorReason = "STUCK_VALUE";
-        break;
-      case SignalErrorReason::EXCESSIVE_NOISE:
-        errorReason = "EXCESSIVE_NOISE";
-        break;
-      case SignalErrorReason::CALIBRATION_INVALID:
-        errorReason = "CALIBRATION_INVALID";
-        break;
-      default:
-        errorReason = "UNKNOWN";
-        break;
-    }
+  // Reason: the decision that produced the event. Load cell events append the
+  // sensor error reason (REASON:SENSOR_ERROR).
+  char reason[48];
+  if (isLoadCell) {
+    snprintf(reason, sizeof(reason), "%s:%s", event.diag.reason,
+             signalErrorReasonName(event.loadCell.reason));
+  } else {
+    snprintf(reason, sizeof(reason), "%s", event.diag.reason);
   }
 
-  // Append all data columns (using empty string or 0 for missing data)
-  char eventDataRow[512];
-  snprintf(eventDataRow, sizeof(eventDataRow),
-           ",%g,%g,%g,%g,%g,%g,%llu,%g,%g,%g,%s,%d,%g,%d",
-           stableWeight == 0.0f ? 0.0f : stableWeight,
-           stableVolume == 0.0f ? 0.0f : stableVolume,
-           prePourWeight == 0.0f ? 0.0f : prePourWeight,
-           postPourWeight == 0.0f ? 0.0f : postPourWeight,
-           pourWeight == 0.0f ? 0.0f : pourWeight,
-           pourVolume == 0.0f ? 0.0f : pourVolume, durationMs,
-           avgSlope == 0.0f ? 0.0f : avgSlope,
-           prevWeight == 0.0f ? 0.0f : prevWeight,
-           currWeight == 0.0f ? 0.0f : currWeight, errorReason, signalQuality,
-           variance == 0.0f ? 0.0f : variance, consecutiveErrors);
+  // Temperature of the scale, empty when no sensor reading is available
+  char temp[12] = "";
+  const float tempC =
+      myTemp.getLastTempByIdC(myConfig.getTempSensorId(event.unitIndex));
+  if (!isnan(tempC)) snprintf(temp, sizeof(temp), "%.1f", tempC);
 
-  strlcat(buffer, eventDataRow, bufferSize);
+  const uint8_t signalQuality = isLoadCell
+                                    ? event.loadCell.signalQualityPercent
+                                    : event.diag.signalQualityPercent;
+
+  // %g keeps the rows short; a negative zero is normalised to 0
+  auto z = [](float v) { return v == 0.0f ? 0.0f : v; };
+
+  snprintf(buffer, bufferSize,
+           "%d,%s,%d,%s,%lu,%lu,%g,%g,%g,%g,%g,%g,%g,%g,%llu,%g,%g,%g,%s,%s,%g,%d,%g,%d,%d",
+           LOG_VERSION, timestamp, scale, eventType,
+           static_cast<unsigned long>(_bootId),
+           static_cast<unsigned long>(event.timestampMs),
+           z(event.diag.weightKg), z(event.diag.baselineKg),
+           z(event.diag.deltaKg), z(stableVolume),
+           z(isPour ? event.pour.prePourWeightKg : 0.0f),
+           z(isPour ? event.pour.postPourWeightKg : 0.0f),
+           z(isPour ? event.pour.pourWeightKg : 0.0f),
+           z(isPour ? event.pour.pourVolumeL : 0.0f),
+           static_cast<unsigned long long>(durationMs),
+           z(event.diag.slopeAvg), z(event.diag.slopePeak),
+           z(event.diag.slopeTrigger), reason, temp, z(event.diag.rawKg),
+           signalQuality, z(isLoadCell ? event.loadCell.varianceKg : 0.0f),
+           isLoadCell ? event.loadCell.consecutiveErrors : 0,
+           event.diag.repeatCount);
 }
 
 void EventLogger::writeToFile(const char* row) {

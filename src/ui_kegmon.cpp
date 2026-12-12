@@ -596,6 +596,9 @@ void kegmon_loop(void) {
         case ChangeDetectionEventType::HARDWARE_DISABLED:
           snprintf(buf, sizeof(buf), "Inactive");
           break;
+        case ChangeDetectionEventType::POUR_CANCELLED:
+          snprintf(buf, sizeof(buf), LV_SYMBOL_CLOSE " No pour");
+          break;
         default:
           snprintf(buf, sizeof(buf), "--");
           break;

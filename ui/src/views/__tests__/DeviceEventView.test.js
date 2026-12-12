@@ -186,4 +186,81 @@ describe('DeviceEventView', () => {
     const wrapper = shallowMount(DeviceEventView)
     expect(wrapper.findAll('[class*="border-bottom"]').length).toBeGreaterThan(0)
   })
+
+  it('formatEventDetails explains a cancelled pour with weights, duration and reason', () => {
+    const wrapper = shallowMount(DeviceEventView)
+    const text = wrapper.vm.formatEventDetails({
+      eventType: 'POUR_CANCELLED',
+      prePourWeight: 13.259,
+      postPourWeight: 13.257,
+      durationMs: 10000,
+      delta: -0.002,
+      reason: 'DROP_TOO_SMALL'
+    })
+    expect(text).toContain('Not a pour: 13.259 kg → 13.257 kg after 10.0s')
+    expect(text).toContain('Δ -0.002 kg')
+    expect(text).toContain('reason: DROP_TOO_SMALL')
+  })
+
+  it('formatEventDetails shows the level change and trigger path of a weight change', () => {
+    const wrapper = shallowMount(DeviceEventView)
+    const text = wrapper.vm.formatEventDetails({
+      eventType: 'WEIGHT_CHANGE_DETECTED',
+      prevWeight: 12.135,
+      currWeight: 12.001,
+      delta: -0.134,
+      reason: 'SLOW_DECREASE'
+    })
+    expect(text).toContain('12.135 kg → 12.001 kg')
+    expect(text).toContain('Δ -0.134 kg')
+    expect(text).toContain('reason: SLOW_DECREASE')
+  })
+
+  it('formatEventDetails shows a positive delta with a plus sign', () => {
+    const wrapper = shallowMount(DeviceEventView)
+    const text = wrapper.vm.formatEventDetails({
+      eventType: 'STABLE_LEVEL',
+      stableWeight: 12.27,
+      stableVolume: 6,
+      durationMs: 0,
+      delta: 0.404
+    })
+    expect(text).toContain('Δ +0.404 kg')
+  })
+
+  it('formatEventDetails derives the absent time from the repeat count', () => {
+    const wrapper = shallowMount(DeviceEventView)
+    const text = wrapper.vm.formatEventDetails({
+      eventType: 'KEG_ABSENT_TIMEOUT',
+      repeatCount: 20,
+      currWeight: 0
+    })
+    expect(text).toContain('Absent for: 10 min')
+  })
+
+  it('formatEventDetails separates the sensor error from the reason of a load cell event', () => {
+    const wrapper = shallowMount(DeviceEventView)
+    const text = wrapper.vm.formatEventDetails({
+      eventType: 'LOAD_CELL_ERROR',
+      signalErrorReason: 'TIMEOUT',
+      signalQuality: 80,
+      consecutiveErrors: 1,
+      variance: 0,
+      reason: 'SIGNAL_LOST:TIMEOUT',
+      repeatCount: 4
+    })
+    expect(text).toContain('Reason: TIMEOUT')
+    expect(text).toContain('reason: SIGNAL_LOST / TIMEOUT')
+    expect(text).toContain('4 similar events suppressed')
+  })
+
+  it('formatEventDetails appends the temperature when it was logged', () => {
+    const wrapper = shallowMount(DeviceEventView)
+    expect(
+      wrapper.vm.formatEventDetails({ eventType: 'POURING', prePourWeight: 1, temperature: 4.5 })
+    ).toContain('4.5 °C')
+    expect(
+      wrapper.vm.formatEventDetails({ eventType: 'POURING', prePourWeight: 1, temperature: null })
+    ).not.toContain('°C')
+  })
 })

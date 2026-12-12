@@ -29,10 +29,12 @@
 #include <weightvolume.hpp>
 
 // CSV log versioning for schema evolution
+// The format is unreleased and still changes freely, so the version stays at 1
+// (25 columns, see spec/EVENT_LOGGING_FORMAT.md)
 #define LOG_VERSION 1
 
 // File rotation configuration
-#define MAX_LOG_FILE_SIZE (16 * 1024)  // 16KB
+#define MAX_LOG_FILE_SIZE (32 * 1024)  // 32KB (rows are ~190 bytes)
 #define MAX_LOG_FILES 4
 #define LOG_BASE_FILENAME "/data"
 #define LOG_FILE_EXTENSION ".csv"
@@ -61,7 +63,15 @@ class EventLogger {
    */
   void logEvent(const ChangeDetectionEvent& event);
 
+  /**
+   * Boot counter, incremented on every start and kept in NVS. Lets rows from
+   * different runs be ordered even when the RTC time is unreliable.
+   */
+  uint32_t getBootId() const { return _bootId; }
+
  private:
+  uint32_t _bootId = 0;
+
   // Timestamp baseline (milliseconds from SYSTEM_STARTUP event)
   uint64_t _systemStartupMs = 0;
 

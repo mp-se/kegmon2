@@ -123,6 +123,7 @@ constexpr auto PARAM_EVENT_SENSOR_RECOVERED = "sensor_recovered";
 constexpr auto PARAM_EVENT_CALIBRATION_NEEDED = "calibration_needed";
 constexpr auto PARAM_EVENT_CALIBRATION_COMPLETE = "calibration_complete";
 constexpr auto PARAM_EVENT_HARDWARE_DISABLED = "hardware_disabled";
+constexpr auto PARAM_EVENT_POUR_CANCELLED = "pour_cancelled";
 constexpr auto PARAM_SIGNAL_REASON = "reason";
 constexpr auto PARAM_VARIANCE = "variance";
 constexpr auto PARAM_CONSECUTIVE_ERRORS = "consecutive_errors";
@@ -1170,6 +1171,10 @@ static void eventToJson(const ChangeDetectionEvent &event, JsonObject obj) {
 
     case ChangeDetectionEventType::HARDWARE_DISABLED:
       obj[PARAM_NAME] = PARAM_EVENT_HARDWARE_DISABLED;
+      break;
+
+    case ChangeDetectionEventType::POUR_CANCELLED:
+      obj[PARAM_NAME] = PARAM_EVENT_POUR_CANCELLED;
       break;
   }
 }

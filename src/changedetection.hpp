@@ -63,7 +63,8 @@ enum class ChangeDetectionEventType {
   SENSOR_RECOVERED,         // Weight returned to valid range (exit INVALID_WEIGHT)
   CALIBRATION_NEEDED,       // Scale needs calibration (scaleFactor == 0.0f)
   CALIBRATION_COMPLETE,     // Calibration successfully completed
-  HARDWARE_DISABLED         // Scale unit disabled due to missing hardware
+  HARDWARE_DISABLED,        // Scale unit disabled due to missing hardware
+  POUR_CANCELLED            // POURING ended without a valid pour (see diag.reason)
 };
 
 // Reasons for load cell signal errors
@@ -117,6 +118,20 @@ struct ChangeDetectionEvent {
     float varianceKg = 0.0f;           // Reading variance
     uint16_t consecutiveErrors = 0;    // Error count
   } loadCell;
+
+  // Troubleshooting data attached to every event (event log v2)
+  struct {
+    float weightKg = 0.0f;       // Filtered weight at the time of the event
+    float baselineKg = 0.0f;     // Stable weight the change is measured against
+    float deltaKg = 0.0f;        // weightKg - baselineKg
+    float slopeTrigger = 0.0f;   // Instantaneous slope at the trigger (kg/s)
+    float slopePeak = 0.0f;      // Steepest instantaneous slope since window reset
+    float slopeAvg = 0.0f;       // Average slope the pour detection works on
+    float rawKg = 0.0f;          // Unfiltered reading
+    uint8_t signalQualityPercent = 100;
+    uint16_t repeatCount = 0;    // Number of collapsed repeats of this event
+    const char* reason = "";     // Static string: why the event fired
+  } diag;
 };
 
 // Thread-safe circular queue for change detection events
@@ -192,6 +207,17 @@ struct ChangeDetectionInstance {
   uint8_t signalQualityPercent = 100;  // Current signal quality (0-100)
   uint16_t consecutiveErrors = 0;      // Count of bad readings in a row
   SignalErrorReason lastErrorReason = SignalErrorReason::TIMEOUT;
+
+  // Troubleshooting data captured on every update (see ChangeDetectionEvent::diag)
+  float lastWeight = 0.0f;        // Latest filtered weight (stability filter)
+  float lastRawKg = 0.0f;         // Latest unfiltered reading
+  float lastInstantSlope = 0.0f;  // Latest instantaneous slope (fast filter)
+  float slopePeak = 0.0f;         // Steepest (most negative) instantaneous slope
+  float lastStableLogged = 0.0f;  // Weight of the previous STABLE_LEVEL event
+  bool hasLastStableLogged = false;
+  uint64_t lastLoadCellEventMs = 0;     // Rate limit for load cell events
+  uint16_t suppressedLoadCellEvents = 0;  // Events dropped by the rate limit
+  bool lastLoadCellEventWasError = false;
 };
 
 // Multi-scale change detection with consensus voting
@@ -228,7 +254,16 @@ class ChangeDetection {
                        uint64_t timestampMs);
 
   void fireEvent(UnitIndex idx, ChangeDetectionEventType eventType,
-                 uint64_t timestampMs);
+                 uint64_t timestampMs, const char* reason = "");
+
+  // Populate the troubleshooting data (diag) common to all events
+  void fillDiag(ChangeDetectionEvent& event,
+                const ChangeDetectionInstance& scale, const char* reason) const;
+
+  // Close an open POURING with POUR_CANCELLED (every POURING gets a closing
+  // event: POUR_COMPLETED or POUR_CANCELLED)
+  void firePourCancelled(UnitIndex idx, uint64_t timestampMs,
+                         const char* reason);
 
   float calculateSlope(UnitIndex idx, float currentValue, uint64_t timestampMs);
 
@@ -251,7 +286,8 @@ class ChangeDetection {
                               uint64_t timestampMs);
 
   // Fire POUR_COMPLETED event with automatic splitting if needed
-  void firePourCompletedWithSplitting(UnitIndex idx, uint64_t timestampMs);
+  void firePourCompletedWithSplitting(UnitIndex idx, uint64_t timestampMs,
+                                      const char* reason);
 
  public:
   ChangeDetection();
@@ -280,6 +316,9 @@ class ChangeDetection {
   const char* getStateString(UnitIndex idx) const;
   float getConfidence(UnitIndex idx) const;
   float getAverageSlope(UnitIndex idx) const;
+  float getLastWeight(UnitIndex idx) const {
+    return _scales[static_cast<int>(idx)].lastWeight;
+  }
 
   // Signal quality tracking for load cells
   uint8_t getSignalQuality(UnitIndex idx) const;
