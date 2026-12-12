@@ -124,6 +124,7 @@ export const mockGlobalState = {
   // UI toggles specific to kegmon2-ui
   ui: {
     enableVoltageFragment: false,
+    enableFirmwareDetails: true,
     enableManualWifiEntry: false,
     enableScanForStrongestAp: false
   },

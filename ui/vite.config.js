@@ -34,6 +34,11 @@ export default defineConfig({
   define: {
     __VUE_OPTIONS_API__: false, // Disable Options API if not used
     __VUE_PROD_DEVTOOLS__: false,
+    // vue-i18n bundle-size flags (plain-object messages, no legacy API)
+    __VUE_I18N_FULL_INSTALL__: false,
+    __VUE_I18N_LEGACY_API__: false,
+    __INTLIFY_JIT_COMPILATION__: true,
+    __INTLIFY_PROD_DEVTOOLS__: false,
     // Environment-specific settings (populate from package.json)
     __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync('./package.json', 'utf-8')).version),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString())

@@ -1,5 +1,6 @@
 import { vi } from 'vitest'
 import { config as vtConfig } from '@vue/test-utils'
+import i18n from '@/modules/i18n'
 
 // Mock localStorage before anything else
 class LocalStorageMock {
@@ -153,6 +154,7 @@ vi.mock('@/modules/globalStore', () => ({
     // UI toggles specific to kegmon2-ui
     ui: {
       enableVoltageFragment: false,
+      enableFirmwareDetails: true,
       enableManualWifiEntry: false,
       enableScanForStrongestAp: false
     },
@@ -312,6 +314,8 @@ vi.mock('@mp-se/espframework-ui-components', () => ({
 // Stub UI components from the espframework UI library used across all tests
 vtConfig.global = vtConfig.global || {}
 vtConfig.global.components = vtConfig.global.components || {}
+vtConfig.global.plugins = vtConfig.global.plugins || []
+vtConfig.global.plugins.push(i18n)
 const uiStubs = [
   'BsInputReadonly',
   'BsInputNumber',

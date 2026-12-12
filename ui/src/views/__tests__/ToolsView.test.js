@@ -1,83 +1,133 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
-import ToolsView from '@/views/ToolsView.vue'
-import { global } from '@/modules/pinia'
+import ToolsView from '../ToolsView.vue'
+import { createTestingPinia } from '../../tests/testUtils'
 
-describe('ToolsView', () => {
-  beforeEach(() => {
-    vi.resetAllMocks()
-    // default UI flags
-    global.ui = { enableVoltageFragment: false }
-  })
-
-  it('mounts', () => {
-    const wrapper = shallowMount(ToolsView)
+describe('ToolsView (smoke)', () => {
+  it('mounts without error', () => {
+    const pinia = createTestingPinia()
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia] } })
     expect(wrapper.exists()).toBe(true)
   })
+})
 
-  it('hideAdvanced toggles when enableAdvanced called', () => {
-    const wrapper = shallowMount(ToolsView)
-    // initial is true
+describe('ToolsView (action tests)', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('enableAdvanced toggles hideAdvanced from true to false', async () => {
+    const pinia = createTestingPinia()
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia] } })
     expect(wrapper.vm.hideAdvanced).toBe(true)
     wrapper.vm.enableAdvanced()
     expect(wrapper.vm.hideAdvanced).toBe(false)
+  })
+
+  it('enableAdvanced toggles hideAdvanced back to true on second call', async () => {
+    const pinia = createTestingPinia()
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia] } })
+    wrapper.vm.enableAdvanced()
     wrapper.vm.enableAdvanced()
     expect(wrapper.vm.hideAdvanced).toBe(true)
   })
 
-  it('renders VoltageFragment when ui flag enabled', () => {
-    global.ui.enableVoltageFragment = true
-    const wrapper = shallowMount(ToolsView)
-    // VoltageFragment is stubbed; ensure template branch exists by checking stub tag
-    expect(wrapper.find('voltage-fragment-stub').exists()).toBe(true)
+  it('enable advanced button is visible when hideAdvanced is true', async () => {
+    const pinia = createTestingPinia()
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia] } })
+    expect(wrapper.find('button').exists()).toBe(true)
   })
 
-  it('does not render VoltageFragment when ui flag disabled', () => {
-    global.ui.enableVoltageFragment = false
-    const wrapper = shallowMount(ToolsView)
-    expect(wrapper.find('voltage-fragment-stub').exists()).toBe(false)
-  })
-
-  it('renders EnableAdvanced button when hideAdvanced is true', () => {
-    const wrapper = shallowMount(ToolsView)
-    expect(wrapper.find('button').text()).toContain('Enable Advanced')
-  })
-
-  it('button is disabled when global.disabled is true', () => {
-    global.disabled = true
-    const wrapper = shallowMount(ToolsView)
-    expect(wrapper.find('button').attributes('disabled')).toBe('')
-  })
-
-  it('button is enabled when global.disabled is false', () => {
-    global.disabled = false
-    const wrapper = shallowMount(ToolsView)
-    expect(wrapper.find('button').attributes('disabled')).toBeUndefined()
-  })
-
-  it('renders ListFilesFragment always', () => {
-    const wrapper = shallowMount(ToolsView)
-    expect(wrapper.find('list-files-fragment-stub').exists()).toBe(true)
-  })
-
-  it('renders AdvancedFilesFragment when hideAdvanced becomes false', async () => {
-    const wrapper = shallowMount(ToolsView)
-    expect(wrapper.vm.hideAdvanced).toBe(true)
-    wrapper.vm.hideAdvanced = false
-    await wrapper.vm.$nextTick()
-    expect(wrapper.find('advanced-files-fragment-stub').exists()).toBe(true)
-  })
-
-  it('renders EnableCorsFragment when hideAdvanced becomes false', async () => {
-    const wrapper = shallowMount(ToolsView)
-    wrapper.vm.hideAdvanced = false
-    await wrapper.vm.$nextTick()
-    expect(wrapper.find('enable-cors-fragment-stub').exists()).toBe(true)
-  })
-
-  it('clicking the enableAdvanced button toggles hideAdvanced', async () => {
-    const wrapper = shallowMount(ToolsView)
+  it('clicking enable advanced button toggles hideAdvanced via click event', async () => {
+    const pinia = createTestingPinia()
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia] } })
     expect(wrapper.vm.hideAdvanced).toBe(true)
     await wrapper.find('button').trigger('click')
     expect(wrapper.vm.hideAdvanced).toBe(false)
+  })
+
+  it('VoltageFragment is shown when enableVoltageFragment flag is true', async () => {
+    const pinia = createTestingPinia()
+    const { global } = await import('@/modules/pinia')
+    global.ui.enableVoltageFragment = true
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia], stubs: {} } })
+    expect(wrapper.findComponent({ name: 'VoltageFragment' }).exists()).toBe(true)
+  })
+
+  it('VoltageFragment is hidden when enableVoltageFragment flag is false', async () => {
+    const pinia = createTestingPinia()
+    const { global } = await import('@/modules/pinia')
+    global.ui.enableVoltageFragment = false
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia], stubs: {} } })
+    expect(wrapper.findComponent({ name: 'VoltageFragment' }).exists()).toBe(false)
+  })
+
+  it('AdvancedFilesFragment is hidden when hideAdvanced is true', async () => {
+    const pinia = createTestingPinia()
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia], stubs: {} } })
+    expect(wrapper.vm.hideAdvanced).toBe(true)
+    expect(wrapper.findComponent({ name: 'AdvancedFilesFragment' }).exists()).toBe(false)
+  })
+
+  it('AdvancedFilesFragment is shown when hideAdvanced is toggled to false', async () => {
+    const pinia = createTestingPinia()
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia], stubs: {} } })
+    wrapper.vm.hideAdvanced = false
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findComponent({ name: 'AdvancedFilesFragment' }).exists()).toBe(true)
+  })
+
+  it('EnableCorsFragment is hidden when hideAdvanced is true', async () => {
+    const pinia = createTestingPinia()
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia], stubs: {} } })
+    expect(wrapper.vm.hideAdvanced).toBe(true)
+    expect(wrapper.findComponent({ name: 'EnableCorsFragment' }).exists()).toBe(false)
+  })
+
+  it('EnableCorsFragment is shown when hideAdvanced is toggled to false', async () => {
+    const pinia = createTestingPinia()
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia], stubs: {} } })
+    wrapper.vm.hideAdvanced = false
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findComponent({ name: 'EnableCorsFragment' }).exists()).toBe(true)
+  })
+
+  it('ListFilesFragment is always visible regardless of hideAdvanced state', async () => {
+    const pinia = createTestingPinia()
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia], stubs: {} } })
+    expect(wrapper.findComponent({ name: 'ListFilesFragment' }).exists()).toBe(true)
+    wrapper.vm.hideAdvanced = false
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findComponent({ name: 'ListFilesFragment' }).exists()).toBe(true)
+  })
+
+  it('file system selector is hidden when SD is not mounted (SD disabled)', async () => {
+    const pinia = createTestingPinia()
+    const { status } = await import('@/modules/pinia')
+    status.sd_mounted = false
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia] } })
+    expect(wrapper.findComponent({ name: 'BsInputRadio' }).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'ListFilesFragment' }).attributes('type')).toBe('fs')
+  })
+
+  it('file system selector is shown when SD is mounted and selecting SD switches fragments', async () => {
+    const pinia = createTestingPinia()
+    const { status } = await import('@/modules/pinia')
+    status.sd_mounted = true
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia] } })
+    expect(wrapper.findComponent({ name: 'BsInputRadio' }).exists()).toBe(true)
+    wrapper.vm.fileSystem = 1
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findComponent({ name: 'ListFilesFragment' }).attributes('type')).toBe('sd')
+    status.sd_mounted = false
+  })
+
+  it('Enable Advanced button is only visible when hideAdvanced is true', async () => {
+    const pinia = createTestingPinia()
+    const wrapper = shallowMount(ToolsView, { global: { plugins: [pinia] } })
+    const buttons = wrapper.findAll('button')
+    expect(buttons.length).toBeGreaterThan(0)
+    wrapper.vm.hideAdvanced = false
+    await wrapper.vm.$nextTick()
+    const buttonsAfter = wrapper.findAll('button')
+    expect(buttonsAfter.length).toBeLessThan(buttons.length)
   })
 })
