@@ -52,6 +52,29 @@ TEST(LoadCellEvent, AllowedAfterTheInterval) {
   EXPECT_TRUE(loadCellEventAllowed(10000, 500000));
 }
 
+TEST(PeriodicStatus, NotDueBeforeTheFirstHour) {
+  EXPECT_FALSE(periodicStatusDue(0, 8000));
+  EXPECT_FALSE(periodicStatusDue(0, PERIODIC_STATUS_INTERVAL_MS - 1));
+}
+
+TEST(PeriodicStatus, DueAfterAnHour) {
+  EXPECT_TRUE(periodicStatusDue(0, PERIODIC_STATUS_INTERVAL_MS));
+  EXPECT_FALSE(periodicStatusDue(3600000, 3600000 + 3599999));
+  EXPECT_TRUE(periodicStatusDue(3600000, 7200000));
+}
+
+TEST(PeriodicStatus, OneDayLogsTwentyFourRowsPerScale) {
+  uint64_t last = 0;
+  int rows = 0;
+  for (uint64_t now = 0; now <= 24ULL * 3600 * 1000; now += 1000) {
+    if (periodicStatusDue(last, now)) {
+      last = now;
+      rows++;
+    }
+  }
+  EXPECT_EQ(rows, 24);
+}
+
 TEST(LoadCellEvent, CustomInterval) {
   EXPECT_FALSE(loadCellEventAllowed(1000, 1500, 1000));
   EXPECT_TRUE(loadCellEventAllowed(1000, 2000, 1000));

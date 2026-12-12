@@ -80,6 +80,7 @@ Columns that do not apply to an event are logged as `0` (or empty for `Reason` a
 | `POUR_CANCELLED` | `POURING` ended without a valid pour. `Reason` tells why, `DeltaKg` is how far the weight moved. |
 | `WEIGHT_CHANGE_DETECTED` | A level change that is not a pour: a large increase or a slow decrease. `BaselineKg`, `WeightKg`, `DeltaKg`, `Reason`. |
 | `KEG_REMOVED` / `KEG_REPLACED` | Weight dropped below / returned above the absent threshold. `BaselineKg` is the previous weight. |
+| `PERIODIC_STATUS` | Hourly snapshot of a scale in `Stable` (log only, not sent to the display, web or integrations). `WeightKg` is the current weight, `BaselineKg` the last stable level, so `DeltaKg` is the drift since then. Together with `TempC` it shows slow drift without any other event. |
 | `KEG_ABSENT_TIMEOUT` | Keg still absent. Thinned out, `RepeatCount` is the number of 30 s periods. |
 | `INVALID_WEIGHT` / `SENSOR_RECOVERED` | Reading out of range / back in range. |
 | `LOAD_CELL_ERROR` / `LOAD_CELL_RECOVERED` | Signal lost / restored. `Reason` is `<code>:<sensor error>`, e.g. `SIGNAL_LOST:TIMEOUT`. |
@@ -110,6 +111,7 @@ A `POURING` always gets a closing event, except when the device restarts during 
 | `KEG_REMOVED` | `WEIGHT_BELOW_THRESHOLD` | Weight below the absent threshold |
 | `KEG_REPLACED` | `WEIGHT_PRESENT` | Weight back above the threshold |
 | `KEG_ABSENT_TIMEOUT` | `KEG_ABSENT` | |
+| `PERIODIC_STATUS` | `HOURLY` | One row per scale and hour while `Stable` |
 | `INVALID_WEIGHT` | `WEIGHT_OUT_OF_RANGE` | |
 | `SENSOR_RECOVERED` | `WEIGHT_VALID` | |
 | `LOAD_CELL_ERROR` | `SIGNAL_LOST:<error>` | Sensor error: `TIMEOUT`, `NAN_VALUE`, `OUT_OF_RANGE`, `STUCK_VALUE`, `PHANTOM_SPIKE`, `EXCESSIVE_NOISE`, `CALIBRATION_INVALID` |
@@ -124,6 +126,7 @@ To keep the rotating files from filling up with identical rows (an empty scale u
 
 - **`KEG_ABSENT_TIMEOUT`** is logged after 1, 2, 4, 8 and 16 periods of 30 s (30 s to 8 min), then every 20 periods (10 min). `RepeatCount` is the number of periods the keg has been absent. A day without a keg gives about 150 rows instead of 2880.
 - **`LOAD_CELL_ERROR` / `LOAD_CELL_RECOVERED`** are logged at most once per minute per scale, except that a `LOAD_CELL_RECOVERED` is always logged when the last logged load cell event was an error. `RepeatCount` is the number of events suppressed since the previous logged one. A suppressed first error of a short outage is not logged.
+- **`PERIODIC_STATUS`** is a deliberate low-rate heartbeat: one row per scale and hour while the scale is `Stable`, the first one an hour after boot. 24 rows per scale and day.
 
 ## Timestamps
 

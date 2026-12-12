@@ -64,7 +64,8 @@ enum class ChangeDetectionEventType {
   CALIBRATION_NEEDED,       // Scale needs calibration (scaleFactor == 0.0f)
   CALIBRATION_COMPLETE,     // Calibration successfully completed
   HARDWARE_DISABLED,        // Scale unit disabled due to missing hardware
-  POUR_CANCELLED            // POURING ended without a valid pour (see diag.reason)
+  POUR_CANCELLED,           // POURING ended without a valid pour (see diag.reason)
+  PERIODIC_STATUS           // Hourly weight snapshot of a Stable scale (log only)
 };
 
 // Reasons for load cell signal errors
@@ -216,6 +217,7 @@ struct ChangeDetectionInstance {
   float lastStableLogged = 0.0f;  // Weight of the previous STABLE_LEVEL event
   bool hasLastStableLogged = false;
   uint64_t lastLoadCellEventMs = 0;     // Rate limit for load cell events
+  uint64_t lastPeriodicStatusMs = 0;    // Last hourly PERIODIC_STATUS row
   uint16_t suppressedLoadCellEvents = 0;  // Events dropped by the rate limit
   bool lastLoadCellEventWasError = false;
 };

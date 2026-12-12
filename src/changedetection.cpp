@@ -62,6 +62,8 @@ const char* getEventTypeDisplayName(ChangeDetectionEventType eventType) {
       return "Hardware disabled";
     case ChangeDetectionEventType::POUR_CANCELLED:
       return "Pour cancelled";
+    case ChangeDetectionEventType::PERIODIC_STATUS:
+      return "Periodic status";
     default:
       return "Unknown";
   }
@@ -728,6 +730,15 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
       transitionState(idx, ChangeDetectionState::LoadCellError, timestampMs);
       // Event is already fired by updateSignalQuality() on first error
     }
+  }
+
+  // Hourly snapshot of a settled scale; the baseline column is the last stable
+  // level, so DeltaKg shows how far the weight has drifted since.
+  if (scale.state == ChangeDetectionState::Stable &&
+      periodicStatusDue(scale.lastPeriodicStatusMs, timestampMs)) {
+    scale.lastPeriodicStatusMs = timestampMs;
+    fireEvent(idx, ChangeDetectionEventType::PERIODIC_STATUS, timestampMs,
+              "HOURLY");
   }
 
   // Update state machine

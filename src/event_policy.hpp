@@ -43,6 +43,17 @@ inline bool loadCellEventAllowed(uint64_t lastEventMs, uint64_t nowMs,
   return lastEventMs == 0 || nowMs - lastEventMs >= minIntervalMs;
 }
 
+// PERIODIC_STATUS: one weight snapshot per scale and hour while the scale is
+// Stable, so slow drift can be followed in the log without any other event.
+// lastStatusMs == 0 means none has been logged since boot, so the first row
+// comes one interval after boot.
+constexpr uint64_t PERIODIC_STATUS_INTERVAL_MS = 60ULL * 60ULL * 1000ULL;
+
+inline bool periodicStatusDue(uint64_t lastStatusMs, uint64_t nowMs,
+                              uint64_t intervalMs = PERIODIC_STATUS_INTERVAL_MS) {
+  return nowMs - lastStatusMs >= intervalMs;
+}
+
 #endif  // SRC_EVENT_POLICY_HPP_
 
 // EOF

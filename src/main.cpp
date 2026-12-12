@@ -259,6 +259,9 @@ void loop() {
     // Log event to SD card
     myEventLogger.logEvent(event);
 
+    // Hourly snapshot is for the log only: no display, web or integration update
+    if (event.type == ChangeDetectionEventType::PERIODIC_STATUS) continue;
+
     // Open a weight trace window for events that need explaining
     myTrace.trigger(event, myEventLogger.getBootId());
 
@@ -351,7 +354,8 @@ void loop() {
         break;
 
       case ChangeDetectionEventType::POUR_CANCELLED:
-        // Diagnostic event, only logged
+      case ChangeDetectionEventType::PERIODIC_STATUS:
+        // Diagnostic events, only logged
         break;
 
       case ChangeDetectionEventType::SETTLING_STARTED:

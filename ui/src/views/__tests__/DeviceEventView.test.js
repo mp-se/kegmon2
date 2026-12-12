@@ -228,6 +228,21 @@ describe('DeviceEventView', () => {
     expect(text).toContain('Δ +0.404 kg')
   })
 
+  it('formatEventDetails shows the hourly weight with the drift since the last stable level', () => {
+    const wrapper = shallowMount(DeviceEventView)
+    const text = wrapper.vm.formatEventDetails({
+      eventType: 'PERIODIC_STATUS',
+      weight: 12.0246,
+      delta: -0.0301,
+      reason: 'HOURLY',
+      temperature: 5.2
+    })
+    expect(text).toContain('Hourly weight: 12.025 kg')
+    expect(text).toContain('Δ -0.030 kg')
+    expect(text).toContain('reason: HOURLY')
+    expect(text).toContain('5.2 °C')
+  })
+
   it('formatEventDetails derives the absent time from the repeat count', () => {
     const wrapper = shallowMount(DeviceEventView)
     const text = wrapper.vm.formatEventDetails({

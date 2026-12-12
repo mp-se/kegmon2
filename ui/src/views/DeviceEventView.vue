@@ -172,6 +172,9 @@ const formatCoreDetails = (event) => {
     case 'WEIGHT_CHANGE_DETECTED':
       return `Weight change: ${event.prevWeight.toFixed(3)} kg → ${event.currWeight.toFixed(3)} kg`
 
+    case 'PERIODIC_STATUS':
+      return `Hourly weight: ${event.weight.toFixed(3)} kg`
+
     case 'POUR_CANCELLED':
       return `Not a pour: ${event.prePourWeight.toFixed(3)} kg → ${event.postPourWeight.toFixed(3)} kg after ${(event.durationMs / 1000).toFixed(1)}s`
 
@@ -254,7 +257,7 @@ const formatDuration = (seconds) => {
 // against the baseline and why the firmware fired the event
 const formatEventDetails = (event) => {
   const parts = [formatCoreDetails(event)]
-  const changes = ['STABLE_LEVEL', 'WEIGHT_CHANGE_DETECTED', 'SETTLING_STARTED', 'POUR_CANCELLED']
+  const changes = ['STABLE_LEVEL', 'WEIGHT_CHANGE_DETECTED', 'SETTLING_STARTED', 'POUR_CANCELLED', 'PERIODIC_STATUS']
   if (changes.includes(event.eventType) && Number.isFinite(event.delta) && event.delta !== 0) {
     parts.push(`Δ ${event.delta > 0 ? '+' : ''}${event.delta.toFixed(3)} kg`)
   }

@@ -1176,6 +1176,10 @@ static void eventToJson(const ChangeDetectionEvent &event, JsonObject obj) {
     case ChangeDetectionEventType::POUR_CANCELLED:
       obj[PARAM_NAME] = PARAM_EVENT_POUR_CANCELLED;
       break;
+
+    case ChangeDetectionEventType::PERIODIC_STATUS:
+      obj[PARAM_NAME] = "periodic_status";  // log only, never queued to the web
+      break;
   }
 }
 
