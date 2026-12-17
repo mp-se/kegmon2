@@ -27,6 +27,7 @@
 #include <filters/filter_base.hpp>
 #include <kegconfig.hpp>
 #include <scale.hpp>
+#include <slope_window.hpp>
 #include <weightvolume.hpp>
 
 enum class ChangeDetectionState {
@@ -186,6 +187,12 @@ struct ChangeDetectionInstance {
   float secondaryPreviousValue = 0.0f;
   float secondaryAccumulatedSlope = 0.0f;
   int secondarySlopeReadings = 0;
+
+  // Short sliding window of the stability-filter weight. Pour start/end and
+  // settling use this slope; the cumulative averages above dilute with time
+  // spent in Stable, so a pour long after the last stable level was missed.
+  SlopeWindow slopeWin;
+  int pourHits = 0;  // Consecutive updates with a pour-like window slope
 
   // Pour tracking
   float prePourWeight = 0.0f;   // Weight before pour started

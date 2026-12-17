@@ -109,6 +109,11 @@ size_t ChangeDetectionEventQueue::count() const {
   return result;
 }
 
+// A window slope steeper than this (kg/s) means the weight is still clearly
+// falling: slower than a pour, faster than the thermal ramps seen in the field
+// (about -0.002 kg/s) and well above sensor noise.
+static constexpr float STILL_FALLING_SLOPE = -0.0035f;
+
 bool ChangeDetection::isWeightValid(float weight, UnitIndex idx) const {
   float minValidWeight = -0.1f;  // Allow -100g tolerance for Kalman filter noise
   float maxValidWeight = myConfig.getBeerVolumeToWeight(idx) * 1.1f;  // Allow +10% tolerance for sensor overshoot
@@ -469,19 +474,14 @@ float ChangeDetection::calculateDualFilterSlope(UnitIndex idx,
 bool ChangeDetection::isPourDetected(UnitIndex idx) const {
   const ChangeDetectionInstance& scale = _scales[static_cast<int>(idx)];
 
-  // Require at least 3 readings in the fast filter to avoid false detection on reset
-  if (scale.secondarySlopeReadings >= 3) {
-    float secondaryAvgSlope = scale.secondaryAccumulatedSlope / scale.secondarySlopeReadings;
-    
-    // Trigger pour if fast filter detects slope exceeding threshold
-    // Must also be within realistic pour flow rate bounds
-    bool secondaryInRange = (secondaryAvgSlope >= _minPourSlope && secondaryAvgSlope <= _maxPourSlope);
-    bool secondaryPourDetected = (secondaryAvgSlope < _pourSlopeThreshold && secondaryInRange);
-    
-    return secondaryPourDetected;
-  }
-
-  return false;
+  // Slope over the last few seconds (not since Stable began): a pour is
+  // detected whenever the weight is currently falling at a realistic flow rate.
+  // The window reports nothing until it is mostly filled, which avoids false
+  // detection right after a reset.
+  float slope;
+  if (!scale.slopeWin.slope(slope)) return false;
+  return slope < _pourSlopeThreshold && slope >= _minPourSlope &&
+         slope <= _maxPourSlope;
 }
 
 void ChangeDetection::resetDualFilterSlope(UnitIndex idx) {
@@ -502,6 +502,10 @@ void ChangeDetection::resetDualFilterSlope(UnitIndex idx) {
   
   // Reset large increase counter
   scale.largeIncreaseReadings = 0;
+
+  // Reset the sliding window and pour hit counter
+  scale.slopeWin.clear();
+  scale.pourHits = 0;
 
   // Reset the diagnostic slope tracking
   scale.lastInstantSlope = 0.0f;
@@ -603,6 +607,7 @@ void ChangeDetection::firePourCancelled(UnitIndex idx, uint64_t timestampMs,
              static_cast<int>(event.pour.durationMs), static_cast<int>(idx));
 
   scale.slopePeak = 0.0f;
+  scale.pourVolume = 0.0f;  // Do not leave a stale (even negative) volume in the status API
   _eventQueue.push(event);
 }
 
@@ -707,6 +712,7 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
   // Keep the latest readings for the troubleshooting data in the event log
   scale.lastWeight = currentWeight;
   scale.lastRawKg = result.raw;
+  scale.slopeWin.push(currentWeight, timestampMs);
 
   // CALIBRATION CHECK: Use scaleFactor == 0.0f (FACTOR_UNCALIBRATED) to
   // identify uncalibrated scales
@@ -776,11 +782,15 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         // IMPORTANT: Calculate slope on the STABLE filter (Kalman), not the fast filter
         // The stable filter has the most meaningful slope for determining true convergence
         calculateSlope(idx, currentWeight, timestampMs);
-        float recentSlope = getAverageSlope(idx);
-        // STRICTER threshold: avgSlope > -minPourSlope/100 (~0.0015 kg/s)
-        // This is 10x stricter than before to ensure filters have truly reached steady state
-        // Raw sensor fluctuation is ±0.001-0.002 kg, Kalman needs time to settle
-        bool isNearZeroSlope = (recentSlope > _minPourSlope / 100.0f);  // Extremely small slope (> -0.0015)
+        // Slope over the last few seconds; the cumulative average (fallback while
+        // the window fills) keeps remembering the change that started the settling.
+        float recentSlope;
+        const bool windowValid = scale.slopeWin.slope(recentSlope);
+        if (!windowValid) recentSlope = getAverageSlope(idx);
+        // STRICTER threshold: |slope| < -minPourSlope/100 (~0.0015 kg/s)
+        // Raw sensor fluctuation is ±0.001-0.002 kg, Kalman needs time to settle.
+        // Symmetric: a weight that is still rising (bump, keg being handled) is not settled.
+        bool isNearZeroSlope = (fabsf(recentSlope) < -_minPourSlope / 100.0f);
         
         // CRITICAL: Track sustained stability, not just one-time check
         // If slope exceeds threshold, reset the stability timer
@@ -796,8 +806,14 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         // Check extended timeout as fallback (still within stability window)
         const uint64_t extendedStabilizationMs = _levelStabilizationDurationMs * 5;
         bool timeoutReached = timeInState >= extendedStabilizationMs;
-        bool timeoutStabilized = timeoutReached && isWithinStabilityWindow(currentWeight, currentWeight);
-        
+        // Do not lock a baseline on the timeout while the weight is still clearly
+        // falling (a trickle after a bump): that would drop the rest of the pour.
+        // Wait up to twice the timeout.
+        const bool stillFalling = windowValid && recentSlope < STILL_FALLING_SLOPE &&
+                                  timeInState < extendedStabilizationMs * 2;
+        bool timeoutStabilized = timeoutReached && !stillFalling &&
+                                 isWithinStabilityWindow(currentWeight, currentWeight);
+
         if (isSustainedlyStable || timeoutStabilized) {
           // Weight has settled - transition to Stable and set the baseline
           Log.notice(
@@ -863,11 +879,14 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         
         // If weight is dropping with significant slope, enter POURING state
         // The exit criteria in POURING state will determine if it's a real pour
-        if (isPourDetected(idx)) {
+        // Two consecutive pour-like window slopes (filters out single spikes)
+        scale.pourHits = isPourDetected(idx) ? scale.pourHits + 1 : 0;
+        if (scale.pourHits >= 2) {
           // Entering POURING state - slope indicates weight is dropping
           Log.notice(
               F("CD  : STABLE->POURING - weight drop detected: %F kg" CR),
               rawWeightDrop);
+          scale.pourHits = 0;
           scale.prePourWeight = scale.stableWeight;
           // resetDualFilterSlope(idx); -- REMOVED: Continue slope tracking to catch unrealistic drops
           resetSlope(idx);  // Also reset regular slope to clear historical accumulation
@@ -923,8 +942,13 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         WeightVolumeConverter converter(idx);
         scale.pourVolume = converter.weightToVolume(currentWeightDrop);
 
-        float currentSlope = getAverageSlope(idx);
-        
+        // Slope over the last few seconds (cumulative average only while the
+        // window fills). A slow trickle after a bump keeps the pour open, and the
+        // pour ends when the weight has actually stopped moving.
+        float currentSlope;
+        const bool windowValid = scale.slopeWin.slope(currentSlope);
+        if (!windowValid) currentSlope = getAverageSlope(idx);
+
         // Check for unrealistically fast drop (slope steeper than max realistic pour rate)
         // This indicates item removal, not an actual pour - exit to SETTLING
         if (currentSlope < _minPourSlope) {
@@ -963,8 +987,9 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
           // This ensures new level is stable and exact, and naturally captures multi-glass pours
           
           // Track sustained stability (like SETTLING does)
-          bool isNearZeroSlope = (currentSlope > _minPourSlope / 100.0f);  // Extremely small slope (> -0.0015)
-          
+          // Symmetric: a weight that is rising (bump) is not settled either
+          bool isNearZeroSlope = (fabsf(currentSlope) < -_minPourSlope / 100.0f);  // |slope| < 0.0015
+
           // If slope exceeds threshold, reset the stability timer
           if (!isNearZeroSlope) {
             scale.lastSlopeThresholdExceededMs = timestampMs;
@@ -1002,6 +1027,10 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
                           timestampMs, "WEIGHT_BELOW_THRESHOLD");
                 scale.prePourWeight = 0.0f;  // Clear pour tracking
               }
+            } else if (timeInState < _pourDurationMs) {
+              // Calm, but the weight is not (yet) below the pre-pour level: most
+              // likely a bump during the pour. Keep waiting, the pour timeout
+              // decides if it was a pour at all.
             } else {
               // Weight drop too small - not a real pour, return to STABLE
               Log.notice(
@@ -1016,8 +1045,11 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
             }
           }
           // else: slope positive but not stabilized long enough - keep waiting for stability
-          } else if (timeInState >= _pourDurationMs) {
-          // Pour timeout - still dropping but time exceeded
+          } else if (timeInState >= _pourDurationMs &&
+                     (!(windowValid && currentSlope < STILL_FALLING_SLOPE) ||
+                      timeInState >= _pourDurationMs * 2)) {
+          // Pour timeout - still dropping but time exceeded (a clearly falling
+          // weight, e.g. a slow trickle, gets up to twice the time)
           // Lock baseline and go to STABLE
           if (!isWeightAbsent(currentWeight)) {
             scale.stableWeight = currentWeight;  // Lock baseline at timeout

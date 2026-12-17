@@ -13,6 +13,8 @@ Each scale has an independent state machine with 10 states. The machine tracks w
 
 **Slope Detection Source:** Pour detection (slope calculation) uses the **fast-responding filter** (FILTER_EMA or FILTER_WMA) to detect rapid weight changes. The Kalman filter (stability filter) is used for establishing the baseline and validating the final settled weight, but is too slow for responsive pour triggering. Trigger pour if the fast filter detects a slope exceeding the threshold and within realistic flow rate bounds.
 
+**Slope window (2026-12-17):** Pour start, pour end and settling use the slope over a sliding **5 s window** of the Kalman (stability) filter (`src/slope_window.hpp`), not the mean slope since the scale last became Stable. The since-Stable mean is just (drop / elapsed time) and made any pour more than ~10 s after the last stable level undetectable (it needed >= 0.008 kg/s averaged over the whole stable period). Measured in field traces: pours start at about -0.01 to -0.02 kg/s, thermal ramps of the fridge cycle are about -0.002 kg/s, bump decay stays shallower than -0.125 kg/s over 5 s.
+
 ---
 
 ## Global Conditions (Checked Every Cycle - ALL States EXCEPT IDLE and DISABLED)
@@ -228,8 +230,9 @@ A weight is "stabilized" when the Kalman filter slope remains within acceptable 
 **Exit Conditions:**
 
 1. **Pour Detected** (weight dropping with sustained negative slope)
-   - Condition: `avgSlope < pourSlopeThreshold` AND within realistic range (-0.15 to -0.008)
-   - Validation: Requires ≥3 consecutive readings in the fast filter showing negative slope before triggering
+   - Condition: 5 s window slope `< pourSlopeThreshold` AND within realistic range (-0.15 to -0.006; was -0.008, lowered so slow foamy half-glass pours register, fridge ramps reach -0.004 over 5 s), on 2 consecutive readings (the window reports nothing until 70 % filled)
+   - Validation: 2 consecutive pour-like window slopes (replaces the older >=3 fast-filter readings)
+   - Pour end / settling: |window slope| < 0.0015 kg/s for 6 s (symmetric, a rising weight is not settled). A weight still falling faster than 0.0035 kg/s (slow trickle after a bump) is not baselined on the 30 s settling timeout (waits up to 60 s) and gets up to 2x the pour timeout. A calm weight that is not below the pre-pour level keeps the pour open until the pour timeout, then is cancelled as DROP_TOO_SMALL.
    - Action: Transition to POURING
    - Fire: POURING event
    - Rationale: 3-reading requirement prevents false detection from transient 1-2 sample weight fluctuations. Realistic range ensures we only trigger on actual pours, not slow drift or sudden removal.
