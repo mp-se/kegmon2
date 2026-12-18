@@ -49,7 +49,7 @@
                   <br />
                 </template>
                 Volume: {{ scale.stable_volume }} {{ kegVolumeUnit }}<br />
-                Weight: {{ scale.stable_weight }} {{ config.getWeightUnit }}<br />
+                Weight: {{ scale.beer_weight }} {{ config.getWeightUnit }}<br />
                 ABV: {{ config.beers[index].beer_abv }}% EBC:
                 {{ config.beers[index].beer_ebc }} IBU: {{ config.beers[index].beer_ibu }}
               </p>

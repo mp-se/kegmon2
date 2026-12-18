@@ -121,9 +121,18 @@ export const useStatusStore = defineStore('status', {
 
         // Parse scales array and trim to configured number of kegs
         const maxKegs = global.feature.no_scales
-        this.scales = (json.scales || []).slice(0, maxKegs).map((scale) => ({
+        this.scales = (json.scales || []).slice(0, maxKegs).map((scale, index) => ({
           ...scale,
           stable_weight: this._convertWeight(scale.stable_weight, config),
+          // The scale reports the total weight (keg + beer); beer_weight is the beer only,
+          // which is what the volume is based on
+          beer_weight: this._convertWeight(
+            Math.max(
+              0,
+              (Number(scale.stable_weight) || 0) - (config.scales?.[index]?.keg_weight || 0)
+            ),
+            config
+          ),
           // The firmware reports all volumes in liters. Beer left in the keg is shown in
           // liters (or fl. oz), a pour in cl (or fl. oz). The raw liters are kept for
           // calculations (progress bar) so they are not based on rounded display strings.

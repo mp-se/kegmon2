@@ -25,7 +25,8 @@ vi.mock('../configStore', () => ({
     isTempF: false,
     isVolumeCl: true,
     isVolumeUsOz: false,
-    isVolumeUkOz: false
+    isVolumeUkOz: false,
+    scales: [{ keg_weight: 4 }, { keg_weight: 0 }]
   }))
 }))
 
@@ -234,6 +235,16 @@ describe('statusStore', () => {
       '23'
     )
     expect(store._convertPourVolume(null, {})).toBe(0)
+  })
+
+  it('load calculates the beer weight as total weight minus keg weight', async () => {
+    http.getJson.mockResolvedValueOnce(makeStatusJson())
+    await store.load()
+    // The scale reports the total (10.5 kg) and the keg weighs 4 kg
+    expect(store.scales[0].stable_weight).toBe('10.50')
+    expect(store.scales[0].beer_weight).toBe('6.50')
+    // No keg weight configured: beer weight equals the total
+    expect(store.scales[1].beer_weight).toBe('8.00')
   })
 
   it('load populates sensors array', async () => {
