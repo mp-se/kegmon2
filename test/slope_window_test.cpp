@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "drift_reference.hpp"
 #include "slope_window.hpp"
 
 // Pour trigger limits as configured in KegConfig (kg/s)
@@ -105,17 +106,20 @@ static std::vector<Trace> loadTraces() {
 // Returns trigger time (rel_ms) or LONG_MAX. steepest = steepest window slope seen.
 static long replayTrigger(const Trace& t, float& steepest, bool requireBelowBaseline = true) {
   SlopeWindow w;
+  DriftReference drift;
   int hits = 0;
   steepest = 0;
   long trigger = 0x7fffffff;
   for (size_t i = 0; i < t.relMs.size(); i++) {
-    w.push(t.weight[i], static_cast<uint64_t>(t.relMs[i] + 100000));
+    const uint32_t now = static_cast<uint32_t>(t.relMs[i] + 100000);
+    const float ref = drift.update(t.baseline, t.weight[i], now);
+    w.push(t.weight[i], now);
     float s;
     const bool valid = w.slope(s);
     if (valid && s < steepest) steepest = s;
     const bool pourLike = valid && s < POUR_SLOPE_THRESHOLD &&
                           s >= MIN_POUR_SLOPE && s <= MAX_POUR_SLOPE;
-    const bool belowBaseline = t.weight[i] < t.baseline - POUR_START_MIN_DROP;
+    const bool belowBaseline = t.weight[i] < ref - POUR_START_MIN_DROP;
     hits = (pourLike && (belowBaseline || !requireBelowBaseline)) ? hits + 1 : 0;
     if (hits >= 2 && trigger == 0x7fffffff) trigger = t.relMs[i];
   }
@@ -187,4 +191,74 @@ TEST(TraceReplayTest, WeightAboveBaselineFallingBackIsNotAPour) {
   }
   EXPECT_EQ(phantoms, 4);
   EXPECT_EQ(wouldTriggerWithoutRule, 4);  // documents why the baseline rule exists
+}
+
+// --- Drift reference (synthetic: fridge cycle moves the weight, then a pour) ---
+
+struct Sim {
+  SlopeWindow w;
+  DriftReference drift;
+  int hits = 0;
+  uint32_t t = 100000;
+  float baseline;
+  long triggerAtMs = -1;
+  float prePour = 0;
+  explicit Sim(float b) : baseline(b) {}
+  // Feed one reading (every 600 ms like the real device)
+  void feed(float weight) {
+    const float ref = drift.update(baseline, weight, t);
+    w.push(weight, t);
+    float s;
+    const bool pourLike = w.slope(s) && s < POUR_SLOPE_THRESHOLD && s >= MIN_POUR_SLOPE && s <= MAX_POUR_SLOPE;
+    hits = (pourLike && weight < ref - POUR_START_MIN_DROP) ? hits + 1 : 0;
+    if (hits >= 2 && triggerAtMs < 0) { triggerAtMs = t; prePour = ref; }
+    t += 600;
+  }
+};
+
+TEST(DriftReferenceTest, PourFromDriftedUpLevelIsDetectedEarly) {
+  // 2026-12-18: baseline 11.676, fridge drifted the weight up ~0.2 kg over 30 min,
+  // then a half glass (0.22 kg) was poured at ~0.012 kg/s.
+  Sim sim(11.676f);
+  for (int i = 0; i < 3000; i++) sim.feed(11.676f + 0.2f * i / 3000.0f);  // 30 min drift up
+  const float start = 11.876f;
+  for (int i = 0; i < 40; i++) sim.feed(start);  // calm
+  const uint32_t pourStart = sim.t;
+  for (int i = 0; i < 31; i++) sim.feed(start - 0.0072f * i);  // 0.22 kg over 18 s
+  ASSERT_GE(sim.triggerAtMs, 0);
+  EXPECT_LT(sim.triggerAtMs - pourStart, 8000u);     // detected within a few seconds
+  EXPECT_NEAR(sim.prePour, start, 0.05f);  // reference lags a ramp by tau*rate (~0.03 kg here)
+}
+
+TEST(DriftReferenceTest, OldBaselineWouldHaveWaitedUntilTheEnd) {
+  // Same scenario against the fixed baseline: trigger needs weight < baseline-0.02
+  Sim sim(11.676f);
+  for (int i = 0; i < 40; i++) sim.feed(11.876f);
+  for (int i = 0; i < 31; i++) {
+    const float wgt = 11.876f - 0.0072f * i;
+    sim.w.push(wgt, sim.t);
+    float s;
+    const bool pourLike = sim.w.slope(s) && s <= MAX_POUR_SLOPE && s >= MIN_POUR_SLOPE;
+    sim.hits = (pourLike && wgt < sim.baseline - POUR_START_MIN_DROP) ? sim.hits + 1 : 0;
+    sim.t += 600;
+  }
+  EXPECT_LT(sim.hits, 2);  // never triggered before the pour was over
+}
+
+TEST(DriftReferenceTest, ShortBumpAboveBaselineStillNotAPour) {
+  // Keg touched: +0.08 kg for 30 s, then back down 0.06 kg in 3 s
+  Sim sim(18.3536f);
+  for (int i = 0; i < 100; i++) sim.feed(18.3536f);
+  for (int i = 0; i < 50; i++) sim.feed(18.3536f + 0.08f);
+  for (int i = 0; i < 6; i++) sim.feed(18.3536f + 0.08f - 0.012f * (i + 1));
+  for (int i = 0; i < 30; i++) sim.feed(18.3536f + 0.008f);
+  EXPECT_LT(sim.triggerAtMs, 0);
+}
+
+TEST(DriftReferenceTest, ReseedsWhenBaselineChanges) {
+  DriftReference d;
+  d.update(10.0f, 10.0f, 1000);
+  for (int i = 0; i < 100; i++) d.update(10.0f, 10.5f, 1000 + i * 600);
+  EXPECT_GT(d.value(), 10.0f);
+  EXPECT_FLOAT_EQ(d.update(12.0f, 12.0f, 200000), 12.0f);
 }

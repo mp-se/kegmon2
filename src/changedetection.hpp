@@ -27,6 +27,7 @@
 #include <filters/filter_base.hpp>
 #include <kegconfig.hpp>
 #include <scale.hpp>
+#include <drift_reference.hpp>
 #include <slope_window.hpp>
 #include <weightvolume.hpp>
 
@@ -193,6 +194,7 @@ struct ChangeDetectionInstance {
   // spent in Stable, so a pour long after the last stable level was missed.
   SlopeWindow slopeWin;
   int pourHits = 0;  // Consecutive updates with a pour-like window slope
+  DriftReference driftRef;  // Follows slow thermal drift while Stable
 
   // Pour tracking
   float prePourWeight = 0.0f;   // Weight before pour started

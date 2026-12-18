@@ -509,6 +509,7 @@ void ChangeDetection::resetDualFilterSlope(UnitIndex idx) {
   // Reset the sliding window and pour hit counter
   scale.slopeWin.clear();
   scale.pourHits = 0;
+  scale.driftRef.clear();
 
   // Reset the diagnostic slope tracking
   scale.lastInstantSlope = 0.0f;
@@ -887,7 +888,12 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         // above the baseline (thermal swing, keg touched) that drops back toward
         // it is not a pour. Real pours were 0.037-0.049 kg below the baseline at
         // the trigger, false ones 0.05-0.12 kg above it.
-        const bool belowBaseline = currentWeight < scale.stableWeight - POUR_START_MIN_DROP;
+        // "Baseline" is the drift reference, not the (possibly hours old)
+        // stableWeight: the fridge cycle moves the weight 0.2-0.4 kg, and a pour
+        // starting from a drifted-up level must not wait to fall below the old
+        // baseline before it is detected (a half glass was lost that way).
+        const float pourRef = scale.driftRef.update(scale.stableWeight, currentWeight, timestampMs);
+        const bool belowBaseline = currentWeight < pourRef - POUR_START_MIN_DROP;
         scale.pourHits = (isPourDetected(idx) && belowBaseline) ? scale.pourHits + 1 : 0;
         if (scale.pourHits >= 2) {
           // Entering POURING state - slope indicates weight is dropping
@@ -895,7 +901,7 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
               F("CD  : STABLE->POURING - weight drop detected: %F kg" CR),
               rawWeightDrop);
           scale.pourHits = 0;
-          scale.prePourWeight = scale.stableWeight;
+          scale.prePourWeight = pourRef;  // level just before the pour, not the old baseline
           // resetDualFilterSlope(idx); -- REMOVED: Continue slope tracking to catch unrealistic drops
           resetSlope(idx);  // Also reset regular slope to clear historical accumulation
           scale.pourVolume = 0.0f;
