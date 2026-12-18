@@ -48,7 +48,7 @@
                   ADC: <span class="badge bg-secondary">Unknown</span>
                   <br />
                 </template>
-                Volume: {{ scale.stable_volume }} {{ config.getVolumeUnit }}<br />
+                Volume: {{ scale.stable_volume }} {{ kegVolumeUnit }}<br />
                 Weight: {{ scale.stable_weight }} {{ config.getWeightUnit }}<br />
                 ABV: {{ config.beers[index].beer_abv }}% EBC:
                 {{ config.beers[index].beer_ebc }} IBU: {{ config.beers[index].beer_ibu }}
@@ -278,9 +278,14 @@ function clampProgress(n) {
   return Math.min(100, Math.max(0, Math.round(n)))
 }
 
+// Beer left in the keg is shown in liters (or fl. oz), pours in cl (or fl. oz)
+const kegVolumeUnit = computed(() => (config.isVolumeUsOz || config.isVolumeUkOz ? 'fl. oz' : 'L'))
+
+// The firmware reports the number of glasses left (stable volume / glass volume)
 const calculateGlassesLeft = (scale) => {
-  if (!scale || !scale.glass || scale.glass <= 0) return 0
-  return Math.floor(scale.stable_volume / scale.glass)
+  const glasses = Number(scale?.glass)
+  if (!isFinite(glasses) || glasses <= 0) return 0
+  return Math.floor(glasses)
 }
 
 const getScaleTemperature = (scaleIndex) => {
@@ -301,8 +306,8 @@ const getRelativeTime = (timestamp_ms) => {
 const tapProgressArray = computed(() => {
   return config.beers.map((_, index) => {
     const scale = status.scales[index]
-    if (!scale || !scale.keg_volume || scale.keg_volume <= 0) return 0
-    return clampProgress((scale.stable_volume / scale.keg_volume) * 100)
+    if (!scale || !scale.keg_volume_l || scale.keg_volume_l <= 0) return 0
+    return clampProgress((scale.stable_volume_l / scale.keg_volume_l) * 100)
   })
 })
 

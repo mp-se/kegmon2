@@ -230,7 +230,7 @@ A weight is "stabilized" when the Kalman filter slope remains within acceptable 
 **Exit Conditions:**
 
 1. **Pour Detected** (weight dropping with sustained negative slope)
-   - Condition: 5 s window slope `< pourSlopeThreshold` AND within realistic range (-0.15 to -0.006; was -0.008, lowered so slow foamy half-glass pours register, fridge ramps reach -0.004 over 5 s), on 2 consecutive readings (the window reports nothing until 70 % filled)
+   - Condition: 5 s window slope `< pourSlopeThreshold` AND within realistic range (-0.15 to -0.006; was -0.008, lowered so slow foamy half-glass pours register, fridge ramps reach -0.004 over 5 s), on 2 consecutive readings (the window reports nothing until 70 % filled), AND the weight already `< stableWeight - 0.02 kg` (a weight above the baseline that falls back toward it, e.g. a thermal swing, is not a pour; 4 false POURING events on 2026-12-18 had weight 0.05-0.12 kg above the baseline, real pours triggered 0.037-0.049 kg below it)
    - Validation: 2 consecutive pour-like window slopes (replaces the older >=3 fast-filter readings)
    - Pour end / settling: |window slope| < 0.0015 kg/s for 6 s (symmetric, a rising weight is not settled). A weight still falling faster than 0.0035 kg/s (slow trickle after a bump) is not baselined on the 30 s settling timeout (waits up to 60 s) and gets up to 2x the pour timeout. A calm weight that is not below the pre-pour level keeps the pour open until the pour timeout, then is cancelled as DROP_TOO_SMALL.
    - Action: Transition to POURING

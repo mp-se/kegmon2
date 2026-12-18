@@ -13,6 +13,8 @@
 static const float POUR_SLOPE_THRESHOLD = -0.001f;
 static const float MIN_POUR_SLOPE = -0.15f;   // fastest realistic pour
 static const float MAX_POUR_SLOPE = -0.006f;  // slowest realistic pour (was -0.008)
+// A pour only starts once the weight is this far below the baseline (ChangeDetection)
+static const float POUR_START_MIN_DROP = 0.02f;
 static const float OLD_MAX_POUR_SLOPE = -0.008f;  // limit the old cumulative rule was tuned with
 
 TEST(SlopeWindowTest, NoSlopeUntilWindowMostlyFilled) {
@@ -68,6 +70,7 @@ struct Trace {
   std::string id;
   std::vector<long> relMs;
   std::vector<float> weight;
+  float baseline = 0;  // stable weight the pour would be measured against
 };
 
 static std::vector<Trace> loadTraces() {
@@ -78,17 +81,18 @@ static std::vector<Trace> loadTraces() {
   std::map<std::string, size_t> index;
   while (std::getline(f, line)) {
     std::stringstream ss(line);
-    std::string label, boot, scale, start, rel, weight;
+    std::string label, boot, scale, start, rel, weight, baseline;
     std::getline(ss, label, ',');
     std::getline(ss, boot, ',');
     std::getline(ss, scale, ',');
     std::getline(ss, start, ',');
     std::getline(ss, rel, ',');
     std::getline(ss, weight, ',');
+    std::getline(ss, baseline, ',');
     const std::string id = boot + "/s" + scale + "/" + start;
     if (!index.count(id)) {
       index[id] = out.size();
-      out.push_back({label, id, {}, {}});
+      out.push_back({label, id, {}, {}, std::stof(baseline)});
     }
     Trace& t = out[index[id]];
     t.relMs.push_back(std::stol(rel));
@@ -99,7 +103,7 @@ static std::vector<Trace> loadTraces() {
 
 // Same rule as ChangeDetection::isPourDetected + two consecutive hits.
 // Returns trigger time (rel_ms) or LONG_MAX. steepest = steepest window slope seen.
-static long replayTrigger(const Trace& t, float& steepest) {
+static long replayTrigger(const Trace& t, float& steepest, bool requireBelowBaseline = true) {
   SlopeWindow w;
   int hits = 0;
   steepest = 0;
@@ -111,7 +115,8 @@ static long replayTrigger(const Trace& t, float& steepest) {
     if (valid && s < steepest) steepest = s;
     const bool pourLike = valid && s < POUR_SLOPE_THRESHOLD &&
                           s >= MIN_POUR_SLOPE && s <= MAX_POUR_SLOPE;
-    hits = pourLike ? hits + 1 : 0;
+    const bool belowBaseline = t.weight[i] < t.baseline - POUR_START_MIN_DROP;
+    hits = (pourLike && (belowBaseline || !requireBelowBaseline)) ? hits + 1 : 0;
     if (hits >= 2 && trigger == 0x7fffffff) trigger = t.relMs[i];
   }
   return trigger;
@@ -166,4 +171,20 @@ TEST(TraceReplayTest, WindowSlopeStaysWithinRealisticPourRates) {
     replayTrigger(t, steepest);
     EXPECT_GT(steepest, MIN_POUR_SLOPE) << t.id;
   }
+}
+
+TEST(TraceReplayTest, WeightAboveBaselineFallingBackIsNotAPour) {
+  // Recorded 2026-12-18: weight sat 0.05-0.12 kg ABOVE the baseline (thermal
+  // swing), stepped down 0.05 kg in ~3 s and flattened out. Slope alone looked
+  // like a pour; four false POURING events came from this.
+  int phantoms = 0, wouldTriggerWithoutRule = 0;
+  for (const Trace& t : loadTraces()) {
+    if (t.label != "phantom") continue;
+    phantoms++;
+    float steepest;
+    EXPECT_EQ(replayTrigger(t, steepest), 0x7fffffff) << t.id << " false pour trigger";
+    if (replayTrigger(t, steepest, false) != 0x7fffffff) wouldTriggerWithoutRule++;
+  }
+  EXPECT_EQ(phantoms, 4);
+  EXPECT_EQ(wouldTriggerWithoutRule, 4);  // documents why the baseline rule exists
 }

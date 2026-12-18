@@ -114,6 +114,9 @@ size_t ChangeDetectionEventQueue::count() const {
 // (about -0.002 kg/s) and well above sensor noise.
 static constexpr float STILL_FALLING_SLOPE = -0.0035f;
 
+// A pour can only start once the weight is this far (kg) below the baseline.
+static constexpr float POUR_START_MIN_DROP = 0.02f;
+
 bool ChangeDetection::isWeightValid(float weight, UnitIndex idx) const {
   float minValidWeight = -0.1f;  // Allow -100g tolerance for Kalman filter noise
   float maxValidWeight = myConfig.getBeerVolumeToWeight(idx) * 1.1f;  // Allow +10% tolerance for sensor overshoot
@@ -880,7 +883,12 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         // If weight is dropping with significant slope, enter POURING state
         // The exit criteria in POURING state will determine if it's a real pour
         // Two consecutive pour-like window slopes (filters out single spikes)
-        scale.pourHits = isPourDetected(idx) ? scale.pourHits + 1 : 0;
+        // The weight must also already be below the baseline: a weight sitting
+        // above the baseline (thermal swing, keg touched) that drops back toward
+        // it is not a pour. Real pours were 0.037-0.049 kg below the baseline at
+        // the trigger, false ones 0.05-0.12 kg above it.
+        const bool belowBaseline = currentWeight < scale.stableWeight - POUR_START_MIN_DROP;
+        scale.pourHits = (isPourDetected(idx) && belowBaseline) ? scale.pourHits + 1 : 0;
         if (scale.pourHits >= 2) {
           // Entering POURING state - slope indicates weight is dropping
           Log.notice(

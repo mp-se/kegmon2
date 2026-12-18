@@ -159,18 +159,19 @@ export var statusData = {
   uptime_days: 0,
   scale_busy: false,
   sd_mounted: true,
+  // Volumes are in liters (as the firmware reports them); glass = number of glasses left
   scales: [
     {
       index: 0,
       connected: true,
       sampling_rate: 10,
       state: "KegAbsent",
-      stable_weight: 4.56,
-      stable_volume: 44,
+      stable_weight: 11.68,
+      stable_volume: 7.68,
       pouring_volume: 0,
       last_pour_volume: 0.4,
-      keg_volume: 1900,
-      glass: 0.4
+      keg_volume: 19,
+      glass: 19.2
     },
     {
       index: 1,
@@ -178,11 +179,11 @@ export var statusData = {
       sampling_rate: 80,
       state: "KegAbsent",
       stable_weight: 14.23,
-      stable_volume: 56,
+      stable_volume: 10.23,
       pouring_volume: 0,
       last_pour_volume: 0.5,
-      keg_volume: 1900,
-      glass: 0.4
+      keg_volume: 19,
+      glass: 25.6
     },
     {
       index: 2,
@@ -190,11 +191,11 @@ export var statusData = {
       sampling_rate: 80,
       state: "KegAbsent",
       stable_weight: 10.2,
-      stable_volume: 20,
+      stable_volume: 6.2,
       pouring_volume: 0,
       last_pour_volume: 0.3,
-      keg_volume: 1900,
-      glass: 0.4
+      keg_volume: 19,
+      glass: 15.5
     },
     {
       index: 3,
@@ -202,11 +203,11 @@ export var statusData = {
       sampling_rate: 80,
       state: "KegAbsent",
       stable_weight: 6.9,
-      stable_volume: 25,
+      stable_volume: 2.9,
       pouring_volume: 0,
       last_pour_volume: 0.45,
-      keg_volume: 1900,
-      glass: 0.4
+      keg_volume: 19,
+      glass: 7.3
     }
   ],
   sensors: [

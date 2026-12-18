@@ -124,10 +124,16 @@ export const useStatusStore = defineStore('status', {
         this.scales = (json.scales || []).slice(0, maxKegs).map((scale) => ({
           ...scale,
           stable_weight: this._convertWeight(scale.stable_weight, config),
-          stable_volume: this._convertVolume(scale.stable_volume, config),
-          pouring_volume: this._convertVolume(scale.pouring_volume, config),
-          last_pour_volume: this._convertVolume(scale.last_pour_volume, config),
-          keg_volume: this._convertVolume(scale.keg_volume, config),
+          // The firmware reports all volumes in liters. Beer left in the keg is shown in
+          // liters (or fl. oz), a pour in cl (or fl. oz). The raw liters are kept for
+          // calculations (progress bar) so they are not based on rounded display strings.
+          stable_volume: this._convertKegVolume(scale.stable_volume, config),
+          pouring_volume: this._convertPourVolume(scale.pouring_volume, config),
+          last_pour_volume: this._convertPourVolume(scale.last_pour_volume, config),
+          keg_volume: this._convertKegVolume(scale.keg_volume, config),
+          stable_volume_l: Number(scale.stable_volume) || 0,
+          keg_volume_l: Number(scale.keg_volume) || 0,
+          // Number of glasses left (stable volume / glass volume), calculated by the firmware
           glass: scale.glass
         }))
 
@@ -144,8 +150,7 @@ export const useStatusStore = defineStore('status', {
         if (Object.prototype.hasOwnProperty.call(json, 'ha')) this.ha = json.ha
         if (Object.prototype.hasOwnProperty.call(json, 'brewspy')) this.brewspy = json.brewspy
         if (Object.prototype.hasOwnProperty.call(json, 'barhelper')) this.barhelper = json.barhelper
-        if (Object.prototype.hasOwnProperty.call(json, 'brewgraph'))
-          this.brewgraph = json.brewgraph
+        if (Object.prototype.hasOwnProperty.call(json, 'brewgraph')) this.brewgraph = json.brewgraph
 
         // Parse events array
         this.events = json.recent_events || []
@@ -161,6 +166,16 @@ export const useStatusStore = defineStore('status', {
       if (weight == null) return 0
       const converted = config.isWeightLbs ? weightKgToLbs(weight) : weight
       return Number(converted).toFixed(2)
+    },
+    _convertKegVolume(liters, config) {
+      if (liters == null) return 0
+      if (config.isVolumeUsOz) return Number(volumeCLtoUSOZ(liters * 100)).toFixed(0)
+      if (config.isVolumeUkOz) return Number(volumeCLtoUKOZ(liters * 100)).toFixed(0)
+      return Number(liters).toFixed(1)
+    },
+    _convertPourVolume(liters, config) {
+      if (liters == null) return 0
+      return this._convertVolume(liters * 100, config)
     },
     _convertVolume(volume, config) {
       if (volume == null) return 0

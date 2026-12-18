@@ -209,11 +209,31 @@ describe('statusStore', () => {
     expect(store.scales[0].stable_weight).toBe('10.50')
   })
 
-  it('load populates scales volume values', async () => {
+  it('load populates scales volume values (firmware sends liters)', async () => {
     http.getJson.mockResolvedValueOnce(makeStatusJson())
     await store.load()
-    // cl mode: value is same, fixed to 0 decimals
-    expect(store.scales[0].stable_volume).toBe('50')
+    // Keg volumes are shown in liters with 1 decimal, the raw liters are kept for calculations
+    expect(store.scales[0].stable_volume).toBe('50.0')
+    expect(store.scales[0].stable_volume_l).toBe(50)
+    expect(store.scales[0].keg_volume_l).toBe(30)
+    // Pour volumes are shown in cl: 5 L = 500 cl
+    expect(store.scales[0].pouring_volume).toBe('500')
+  })
+
+  it('_convertKegVolume converts liters for each unit setting', () => {
+    expect(store._convertKegVolume(7.6761, { isVolumeUsOz: false, isVolumeUkOz: false })).toBe(
+      '7.7'
+    )
+    expect(store._convertKegVolume(1, { isVolumeUsOz: true, isVolumeUkOz: false })).toBe('34')
+    expect(store._convertKegVolume(1, { isVolumeUsOz: false, isVolumeUkOz: true })).toBe('35')
+    expect(store._convertKegVolume(null, {})).toBe(0)
+  })
+
+  it('_convertPourVolume converts liters to cl', () => {
+    expect(store._convertPourVolume(0.2338, { isVolumeUsOz: false, isVolumeUkOz: false })).toBe(
+      '23'
+    )
+    expect(store._convertPourVolume(null, {})).toBe(0)
   })
 
   it('load populates sensors array', async () => {

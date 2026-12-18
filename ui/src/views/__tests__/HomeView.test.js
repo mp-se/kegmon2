@@ -7,14 +7,16 @@ describe('HomeView', () => {
     // reset mock stores
     status.scales = [
       {
-        stable_volume: 5,
-        keg_volume: 20,
-        glass: 0.5,
+        stable_volume: '5.0',
+        stable_volume_l: 5,
+        keg_volume: '20.0',
+        keg_volume_l: 20,
+        glass: 10,
         sampling_rate: 80,
         stable_weight: 2,
         last_pour_volume: 0.5
       },
-      { stable_volume: 2, keg_volume: 10, glass: 0.33, sampling_rate: 10, stable_weight: 1 }
+      { stable_volume_l: 2, keg_volume_l: 10, glass: 6.1, sampling_rate: 10, stable_weight: 1 }
     ]
     status.sensors = [{ id: 't1', temperature: 12.3 }]
     status.getLastEventsForScale = () => [{ name: 'pouring', timestamp_ms: Date.now() - 1000 }]
@@ -57,7 +59,9 @@ describe('HomeView', () => {
 
   it('calculateGlassesLeft computes correct value', () => {
     const wrapper = shallowMount(HomeView)
-    expect(wrapper.vm.calculateGlassesLeft({ stable_volume: 5, glass: 0.5 })).toBe(10)
+    // The firmware reports the number of glasses left
+    expect(wrapper.vm.calculateGlassesLeft({ glass: 19.1 })).toBe(19)
+    expect(wrapper.vm.calculateGlassesLeft({ glass: '8.1' })).toBe(8)
     expect(wrapper.vm.calculateGlassesLeft({})).toBe(0)
   })
 
@@ -71,11 +75,22 @@ describe('HomeView', () => {
     const wrapper = shallowMount(HomeView)
     const arr = wrapper.vm.tapProgressArray
     expect(Array.isArray(arr)).toBe(true)
-    expect(arr[0]).toBeGreaterThan(0)
+    // 5 L of 20 L, calculated on the raw liters (not on the rounded display text)
+    expect(arr[0]).toBe(25)
+    expect(arr[1]).toBe(20)
+  })
+
+  it('kegVolumeUnit follows the volume unit setting', () => {
+    config.isVolumeUsOz = false
+    config.isVolumeUkOz = false
+    expect(shallowMount(HomeView).vm.kegVolumeUnit).toBe('L')
+    config.isVolumeUsOz = true
+    expect(shallowMount(HomeView).vm.kegVolumeUnit).toBe('fl. oz')
+    config.isVolumeUsOz = false
   })
 
   it('tapProgressArray returns 0 when keg_volume missing or zero', () => {
-    status.scales = [{ stable_volume: 5, keg_volume: 0 }, {}]
+    status.scales = [{ stable_volume_l: 5, keg_volume_l: 0 }, {}]
     const wrapper = shallowMount(HomeView)
     const arr = wrapper.vm.tapProgressArray
     expect(arr[0]).toBe(0)
