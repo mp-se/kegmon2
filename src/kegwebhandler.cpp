@@ -1180,6 +1180,10 @@ static void eventToJson(const ChangeDetectionEvent &event, JsonObject obj) {
     case ChangeDetectionEventType::PERIODIC_STATUS:
       obj[PARAM_NAME] = "periodic_status";  // log only, never queued to the web
       break;
+
+    case ChangeDetectionEventType::COMMON_DISTURBANCE:
+      obj[PARAM_NAME] = "common_disturbance";  // log only, never queued to the web
+      break;
   }
 }
 

@@ -28,14 +28,18 @@
 #include <changedetection.hpp>
 #include <cstdint>
 
-// Window kept before a trigger and captured after it
-#define TRACE_WINDOW_MS 30000U
-// Samples kept per scale (30 s at the 10 SPS HX711 rate, with margin)
+// Window kept before a trigger and captured after it. A slow pour can fall for
+// 20+ s before it is detected and last 45+ s, so 30 s lost the start and end.
+#define TRACE_PRE_MS 60000U
+#define TRACE_POST_MS 60000U
+// Samples kept per scale (60 s at up to 5 readings per second)
 #define TRACE_RING_SAMPLES 320
-// Rotation: trace.csv -> trace1.csv (older file is dropped)
-#define TRACE_MAX_FILE_SIZE (64 * 1024)
+// Rotation: trace.csv -> trace1.csv -> ... -> trace8.csv (the oldest is dropped).
+// Fridge swings trigger a capture every hour or two, so one file used to be
+// overwritten within hours; 9 x 128 kB keeps about a week.
+#define TRACE_MAX_FILE_SIZE (128 * 1024)
+#define TRACE_FILE_GENERATIONS 8
 #define TRACE_FILENAME "/trace.csv"
-#define TRACE_FILENAME_OLD "/trace1.csv"
 
 /**
  * Weight trace around interesting events.
@@ -43,8 +47,8 @@
  * The scale task feeds every reading into a small ring buffer per scale
  * (sample()). When an event that needs explaining fires (a weight change, a
  * pour start, a cancelled pour, a removed keg) the main loop calls trigger():
- * the last TRACE_WINDOW_MS of readings are written to trace.csv together with
- * the following TRACE_WINDOW_MS. This shows whether a level change was a step,
+ * the last TRACE_PRE_MS of readings are written to trace.csv together with
+ * the following TRACE_POST_MS. This shows whether a level change was a step,
  * a ramp or a slow drift, which the event rows alone cannot tell.
  *
  * Threading: sample() runs in the scale task, trigger() and loop() run in the
@@ -73,6 +77,10 @@ class TraceLogger {
   // True for the event types that open a capture window
   static bool isTrigger(ChangeDetectionEventType type);
 
+  // True for event types that only extend a window that is already open
+  // (the weight settling after a change shows how it ended)
+  static bool extendsWindow(ChangeDetectionEventType type);
+
  private:
   struct Sample {
     uint32_t ms = 0;
@@ -100,6 +108,7 @@ class TraceLogger {
 
   bool hasCard() const;
   void rotateIfNeeded();
+  static String fileName(int generation);
   void flush(int scaleIdx);
 };
 

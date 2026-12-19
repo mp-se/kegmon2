@@ -81,6 +81,7 @@ Columns that do not apply to an event are logged as `0` (or empty for `Reason` a
 | `WEIGHT_CHANGE_DETECTED` | A level change that is not a pour: a large increase or a slow decrease. `BaselineKg`, `WeightKg`, `DeltaKg`, `Reason`. |
 | `KEG_REMOVED` / `KEG_REPLACED` | Weight dropped below / returned above the absent threshold. `BaselineKg` is the previous weight. |
 | `PERIODIC_STATUS` | Hourly snapshot of a scale in `Stable` (log only, not sent to the display, web or integrations). `WeightKg` is the current weight, `BaselineKg` the last stable level, so `DeltaKg` is the drift since then. Together with `TempC` it shows slow drift without any other event. |
+| `COMMON_DISTURBANCE` | Two or more scales jumped in raw at the same moment (they share one plate). One row per scale involved, `Reason` `COMMON_MODE`. Log and weight trace only. Starting a pour is held off on all scales for 5 s after the last such pair (`src/disturbance_guard.hpp`). |
 | `KEG_ABSENT_TIMEOUT` | Keg still absent. Thinned out, `RepeatCount` is the number of 30 s periods. |
 | `INVALID_WEIGHT` / `SENSOR_RECOVERED` | Reading out of range / back in range. |
 | `LOAD_CELL_ERROR` / `LOAD_CELL_RECOVERED` | Signal lost / restored. `Reason` is `<code>:<sensor error>`, e.g. `SIGNAL_LOST:TIMEOUT`. |
@@ -112,6 +113,7 @@ A `POURING` always gets a closing event, except when the device restarts during 
 | `KEG_REPLACED` | `WEIGHT_PRESENT` | Weight back above the threshold |
 | `KEG_ABSENT_TIMEOUT` | `KEG_ABSENT` | |
 | `PERIODIC_STATUS` | `HOURLY` | One row per scale and hour while `Stable` |
+| `COMMON_DISTURBANCE` | `COMMON_MODE` | Raw jump > 0.05 kg between two readings on two scales within 2 s |
 | `INVALID_WEIGHT` | `WEIGHT_OUT_OF_RANGE` | |
 | `SENSOR_RECOVERED` | `WEIGHT_VALID` | |
 | `LOAD_CELL_ERROR` | `SIGNAL_LOST:<error>` | Sensor error: `TIMEOUT`, `NAN_VALUE`, `OUT_OF_RANGE`, `STUCK_VALUE`, `PHANTOM_SPIKE`, `EXCESSIVE_NOISE`, `CALIBRATION_INVALID` |
@@ -136,11 +138,11 @@ To keep the rotating files from filling up with identical rows (an empty scale u
 
 ## Weight trace
 
-`/trace.csv` (rotated to `/trace1.csv` at 64 KB) records the weight around events that need explaining, so a level change can be classified as a step, a ramp or slow drift.
+`/trace.csv` (rotated at 128 KB through `/trace1.csv` ... `/trace8.csv`, the oldest is dropped; about a week of captures) records the weight around events that need explaining, so a level change can be classified as a step, a ramp or slow drift.
 
-Triggers: `WEIGHT_CHANGE_DETECTED`, `POURING`, `POUR_CANCELLED`, `KEG_REMOVED`.
+Triggers: `WEIGHT_CHANGE_DETECTED`, `POURING`, `POUR_CANCELLED`, `POUR_COMPLETED`, `KEG_REMOVED`, `COMMON_DISTURBANCE`.
 
-For each trigger the readings of the **30 s before** and the **30 s after** are written (a trigger inside an open window extends it). The scale task keeps the last 320 readings per scale in RAM (about 14 kB in total) and the main loop writes them to the card in batches.
+For each trigger the readings of the **60 s before** and the **60 s after** are written (a trigger inside an open window extends it, and so does `STABLE_LEVEL`, so the weight settling after a change is included). A slow pour can fall for 20+ s before it is detected and take 45+ s, which 30 s windows cut off. A pour that is held back (see held pours in `STATE_MACHINE_REQUIREMENTS.md`) triggers when it is released or dropped, which can be up to 10 min later. The scale task keeps the last 320 readings per scale in RAM (about 14 kB in total) and the main loop writes them to the card in batches.
 
 ```
 BootId,UptimeMs,Scale,TriggerEvent,RelMs,WeightKg,RawKg
@@ -175,9 +177,11 @@ Constants in [event_logger.hpp](../src/event_logger.hpp) and [trace_logger.hpp](
 #define LOG_BASE_FILENAME "/data"
 #define LOG_FILE_EXTENSION ".csv"
 
-#define TRACE_WINDOW_MS 30000U          // before and after a trigger
+#define TRACE_PRE_MS 60000U             // before a trigger
+#define TRACE_POST_MS 60000U            // after a trigger
 #define TRACE_RING_SAMPLES 320          // per scale
-#define TRACE_MAX_FILE_SIZE (64 * 1024)
+#define TRACE_MAX_FILE_SIZE (128 * 1024)
+#define TRACE_FILE_GENERATIONS 8        // trace.csv + trace1..trace8.csv
 ```
 
 The thinning rules are in [event_policy.hpp](../src/event_policy.hpp) and covered by `test/event_policy_test.cpp`.

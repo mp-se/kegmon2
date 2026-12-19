@@ -262,6 +262,12 @@ void loop() {
     // Hourly snapshot is for the log only: no display, web or integration update
     if (event.type == ChangeDetectionEventType::PERIODIC_STATUS) continue;
 
+    // A disturbance on several scales: log and weight trace only
+    if (event.type == ChangeDetectionEventType::COMMON_DISTURBANCE) {
+      myTrace.trigger(event, myEventLogger.getBootId());
+      continue;
+    }
+
     // Open a weight trace window for events that need explaining
     myTrace.trigger(event, myEventLogger.getBootId());
 
@@ -355,6 +361,7 @@ void loop() {
 
       case ChangeDetectionEventType::POUR_CANCELLED:
       case ChangeDetectionEventType::PERIODIC_STATUS:
+      case ChangeDetectionEventType::COMMON_DISTURBANCE:
         // Diagnostic events, only logged
         break;
 

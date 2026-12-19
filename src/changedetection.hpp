@@ -28,6 +28,8 @@
 #include <kegconfig.hpp>
 #include <scale.hpp>
 #include <drift_reference.hpp>
+#include <disturbance_guard.hpp>
+#include <held_pour.hpp>
 #include <slope_window.hpp>
 #include <weightvolume.hpp>
 
@@ -67,7 +69,8 @@ enum class ChangeDetectionEventType {
   CALIBRATION_COMPLETE,     // Calibration successfully completed
   HARDWARE_DISABLED,        // Scale unit disabled due to missing hardware
   POUR_CANCELLED,           // POURING ended without a valid pour (see diag.reason)
-  PERIODIC_STATUS           // Hourly weight snapshot of a Stable scale (log only)
+  PERIODIC_STATUS,          // Hourly weight snapshot of a Stable scale (log only)
+  COMMON_DISTURBANCE        // Several scales disturbed at once (log + trace only)
 };
 
 // Reasons for load cell signal errors
@@ -198,6 +201,17 @@ struct ChangeDetectionInstance {
 
   // Pour tracking
   float prePourWeight = 0.0f;   // Weight before pour started
+  float pourBaseline = 0.0f;    // Stable weight before the pour (not the drift reference)
+
+  // A completed pour is held back until it is clear the weight did not just
+  // swing back to where it was (see held_pour.hpp). Nothing is recorded or
+  // published while held.
+  struct HeldPour {
+    bool active = false;
+    uint64_t sinceMs = 0;
+    float baselineBefore = 0.0f;
+    ChangeDetectionEvent event;
+  } heldPour;
   float previousWeight = 0.0f;  // For weight change detection
 
   // Settlement tracking (sustained slope stability)
@@ -209,7 +223,8 @@ struct ChangeDetectionInstance {
   // Requires 3+ consecutive steep slope readings to confirm weight removal (not transient spike)
 
   // Large weight increase tracking (weight addition detection)
-  int largeIncreaseReadings = 0;  // Consecutive readings showing weight >= stableWeight + 0.4kg
+  int largeIncreaseReadings = 0;  // Consecutive readings showing weight >= drift level + 0.4kg
+  uint64_t largeIncreaseSinceMs = 0;  // When that run of readings started
   // Requires 3+ consecutive readings to confirm weight addition (not sensor spike)
 
   // Load cell signal quality tracking
@@ -236,6 +251,7 @@ struct ChangeDetectionInstance {
 class ChangeDetection {
  private:
   ChangeDetectionInstance _scales[MAX_SCALES];
+  DisturbanceGuard _disturbance;  // Holds off pours while several scales are disturbed at once
   ChangeDetectionEventQueue _eventQueue;
 
   // Configuration (shared across all scales)
@@ -299,6 +315,11 @@ class ChangeDetection {
   // Fire POUR_COMPLETED event with automatic splitting if needed
   void firePourCompletedWithSplitting(UnitIndex idx, uint64_t timestampMs,
                                       const char* reason);
+
+  // Held back completed pour: publish it, drop it (weight swung back) or wait
+  void releaseHeldPour(UnitIndex idx);
+  void cancelHeldPour(UnitIndex idx, uint64_t timestampMs);
+  void updateHeldPour(UnitIndex idx, uint64_t timestampMs);
 
  public:
   ChangeDetection();

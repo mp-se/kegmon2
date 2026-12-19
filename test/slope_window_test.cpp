@@ -7,7 +7,9 @@
 #include <string>
 #include <vector>
 
+#include "disturbance_guard.hpp"
 #include "drift_reference.hpp"
+#include "held_pour.hpp"
 #include "slope_window.hpp"
 
 // Pour trigger limits as configured in KegConfig (kg/s)
@@ -261,4 +263,332 @@ TEST(DriftReferenceTest, ReseedsWhenBaselineChanges) {
   for (int i = 0; i < 100; i++) d.update(10.0f, 10.5f, 1000 + i * 600);
   EXPECT_GT(d.value(), 10.0f);
   EXPECT_FLOAT_EQ(d.update(12.0f, 12.0f, 200000), 12.0f);
+}
+
+// --- Held pour: real cases from the device log 2026-12-19 ---
+
+static const float RELEASE_DROP = 0.1f;  // _levelDecreaseThreshold
+static HeldPourDecision held(float base, float w, bool calm, uint64_t ms) {
+  return HeldPourRules::decide(base, w, calm, ms, RELEASE_DROP);
+}
+
+TEST(HeldPourTest, RealHalfGlassIsReleasedImmediately) {
+  // tap 1 16:47: baseline 11.124, settled at 10.9423
+  EXPECT_TRUE(held(11.124f, 10.9423f, true, 600) == HeldPourDecision::Release);
+}
+
+TEST(HeldPourTest, ThermalSwingWaitsThenIsDroppedWhenWeightReturns) {
+  // tap 2 14:43: baseline 18.2718, "pour" settled at 18.3674, 8 min later 18.2673
+  EXPECT_TRUE(held(18.2718f, 18.3674f, true, 600) == HeldPourDecision::Wait);
+  EXPECT_TRUE(held(18.2718f, 18.3674f, true, 300000) == HeldPourDecision::Wait);
+  EXPECT_TRUE(held(18.2718f, 18.2673f, true, 462000) == HeldPourDecision::Cancel);
+}
+
+TEST(HeldPourTest, PourEndingAtTheOldBaselineIsDroppedAtOnce) {
+  // tap 2 17:15: baseline 18.3581 (accepted after the 16:30 cancel), settled 18.3593
+  EXPECT_TRUE(held(18.3581f, 18.3593f, true, 600) == HeldPourDecision::Cancel);
+}
+
+TEST(HeldPourTest, NotDecidedWhileTheWeightIsMoving) {
+  EXPECT_TRUE(held(18.2718f, 18.2673f, false, 5000) == HeldPourDecision::Wait);
+  EXPECT_TRUE(held(11.124f, 10.9423f, false, 5000) == HeldPourDecision::Wait);
+}
+
+TEST(HeldPourTest, ReleasedWhenHoldTimeIsOverAndWeightDidNotReturn) {
+  // Small pour from a drifted-up level: ends between the two limits
+  EXPECT_TRUE(held(18.2718f, 18.2f, true, 599999) == HeldPourDecision::Wait);
+  EXPECT_TRUE(held(18.2718f, 18.2f, true, 600000) == HeldPourDecision::Release);
+}
+
+// --- Slow foamy pour from a drifted-up level, recorded 2026-12-19 17:35 (tap 1) ---
+// Baseline 10.7007, weight had drifted up to ~10.96; the pour fell at a steady
+// -0.007 kg/s for 47 s. The device (drift reference lagging 0.09 kg behind the
+// rising weight) triggered late and recorded 0.312 L instead of ~0.41 L.
+
+TEST(SlowDriftPourTest, TraceDocumentsLateTriggerAndUndercount) {
+  int found = 0;
+  for (const Trace& t : loadTraces()) {
+    if (t.label != "pour_slow_drift") continue;
+    found++;
+    float peak = 0;
+    for (size_t i = 0; i < t.relMs.size(); i++)
+      if (t.relMs[i] >= -30000 && t.relMs[i] <= 0 && t.weight[i] > peak) peak = t.weight[i];
+    const float last = 10.5624f;  // settled weight from data.csv; the trace ends 17 s earlier
+    EXPECT_NEAR(peak, 10.9745f, 0.005f);          // where the pour really started
+    EXPECT_GT(peak - last, 0.40f);                 // real pour
+    EXPECT_GT((peak - last) - 0.3118f, 0.08f);     // what the device recorded was too low
+    float steepest;
+    replayTrigger(t, steepest);
+    EXPECT_LT(steepest, MAX_POUR_SLOPE);           // only just inside the pour limit
+    EXPECT_GT(steepest, -0.0075f);
+    EXPECT_TRUE(held(t.baseline, last, true, 600) == HeldPourDecision::Release);
+  }
+  EXPECT_EQ(found, 1);
+}
+
+// --- Poured in rounds (foam), tap 3 2026-12-19 19:46 ---
+// Two pours 5 s apart (0.336 L, 0.092 L) are one pour for the user.
+
+TEST(HeldPourTest, PourStartingSoonAfterAHeldPourContinuesIt) {
+  EXPECT_TRUE(HeldPourRules::continues(5000));
+  EXPECT_TRUE(HeldPourRules::continues(20000));
+  EXPECT_FALSE(HeldPourRules::continues(20001));
+  EXPECT_FALSE(HeldPourRules::continues(600000));
+}
+
+// --- Disturbance on several scales at once, 2026-12-19 19:46 (taps 1-3) ---
+// A pour was started on tap 3. At the same moment all three scales jumped in raw
+// (-0.05..-0.11 kg), tap 3 then read +1.5 kg for 2 s. Taps 1 and 2 were logged
+// as false pours. Data: test/data/disturbance_replay.csv (scale 0-based).
+
+struct Sample { int scale; uint64_t t; float filtered; float raw; };
+
+static std::vector<Sample> loadDisturbance() {
+  std::vector<Sample> out;
+  std::ifstream f(std::string(TEST_DATA_DIR) + "/disturbance_replay.csv");
+  std::string line;
+  std::getline(f, line);  // header
+  while (std::getline(f, line)) {
+    std::stringstream ss(line);
+    std::string a, b, c, d;
+    std::getline(ss, a, ','); std::getline(ss, b, ',');
+    std::getline(ss, c, ','); std::getline(ss, d, ',');
+    out.push_back({std::stoi(a), std::stoull(b), std::stof(c), std::stof(d)});
+  }
+  return out;
+}
+
+TEST(DisturbanceGuardTest, RealEventIsDetectedWhenTheScalesJumpTogether) {
+  DisturbanceGuard g;
+  uint64_t first = 0;
+  uint8_t mask = 0;
+  for (const Sample& s : loadDisturbance()) {
+    const uint8_t m = g.update(s.scale, s.raw, s.filtered, s.t);
+    if (m && !first) { first = s.t; mask = m; }
+  }
+  ASSERT_TRUE(first != 0);
+  EXPECT_GE(first, 95103000u);   // nothing before the jump
+  EXPECT_LE(first, 95104500u);
+  EXPECT_GE(__builtin_popcount(mask), 2);
+  // Held off when the old firmware started the false pours (tap 2, tap 1)
+  DisturbanceGuard g2;
+  bool at105010 = false, at105651 = false;
+  for (const Sample& s : loadDisturbance()) {
+    g2.update(s.scale, s.raw, s.filtered, s.t);
+    if (s.t == 95105010 && s.scale == 1) at105010 = g2.active(s.t);
+    if (s.t == 95105651 && s.scale == 1) at105651 = g2.active(s.t);
+  }
+  EXPECT_TRUE(at105010);
+  EXPECT_TRUE(at105651);
+}
+
+TEST(DisturbanceGuardTest, QuietPeriodAndSingleScaleDoNotTrigger) {
+  DisturbanceGuard all, alone;
+  int quiet = 0, single = 0;
+  for (const Sample& s : loadDisturbance()) {
+    if (s.t < 95103000u && all.update(s.scale, s.raw, s.filtered, s.t)) quiet++;
+    // tap 3 alone has +1.5 kg and +1.0 kg raw spikes, but nothing else moves
+    if (s.scale == 2 && alone.update(s.scale, s.raw, s.filtered, s.t)) single++;
+  }
+  EXPECT_EQ(quiet, 0);
+  EXPECT_EQ(single, 0);
+}
+
+TEST(DisturbanceGuardTest, TwoNormalPoursAtOnceAreNotADisturbance) {
+  DisturbanceGuard g;
+  int fired = 0;
+  for (int i = 0; i < 100; i++) {  // two scales pouring -0.03 kg/s, one reading per 0.6 s
+    const uint64_t t = 1000000 + i * 600;
+    fired += g.update(0, 10.0f - 0.018f * i, 10.0f, t) != 0;
+    fired += g.update(1, 18.0f - 0.018f * i, 18.0f, t + 100) != 0;
+  }
+  EXPECT_EQ(fired, 0);
+}
+
+TEST(DisturbanceGuardTest, HoldOffEndsAfterTheLastJump) {
+  DisturbanceGuard g;
+  g.update(0, 10.0f, 10.0f, 1000);
+  g.update(1, 18.0f, 18.0f, 1000);
+  EXPECT_EQ(g.update(0, 10.2f, 10.0f, 5000), 0);   // one scale only
+  EXPECT_NE(g.update(1, 18.2f, 18.0f, 5500), 0);   // second scale within 2 s
+  EXPECT_TRUE(g.active(10499));
+  EXPECT_FALSE(g.active(10500));
+}
+
+// The pour trigger as in ChangeDetection, with the guard holding off pour hits.
+// Returns trigger time (0 = none) for one scale inside [from, to).
+static uint64_t replayWithGuard(int scale, float baseline, bool useGuard,
+                                uint64_t from, uint64_t to) {
+  DisturbanceGuard g;
+  SlopeWindow w;
+  DriftReference drift;
+  int hits = 0;
+  float seed = 0;  // the weight had sat above the old baseline for hours: the
+                   // drift reference had followed it, it starts at the level before the event
+  for (const Sample& s : loadDisturbance()) {
+    g.update(s.scale, s.raw, s.filtered, s.t);
+    if (s.scale != scale) continue;
+    const uint32_t now = static_cast<uint32_t>(s.t - 95000000);
+    if (seed == 0) seed = s.filtered;
+    const float ref = drift.update(seed, s.filtered, now);
+    (void)baseline;
+    w.push(s.filtered, now);
+    float sl;
+    const bool valid = w.slope(sl);
+    const bool pourLike = valid && sl < POUR_SLOPE_THRESHOLD && sl >= MIN_POUR_SLOPE && sl <= MAX_POUR_SLOPE;
+    const bool below = s.filtered < ref - POUR_START_MIN_DROP;
+    const bool held = useGuard && g.active(s.t);
+    hits = (!held && pourLike && below) ? hits + 1 : 0;
+    if (hits >= 2 && s.t >= from && s.t < to) return s.t;
+  }
+  return 0;
+}
+
+TEST(DisturbanceGuardTest, FalsePoursOnTap1And2AreHeldOffButTap3IsStillDetected) {
+  const uint64_t from = 95100000, to = 95140000;
+  // Without the guard the two other scales start a pour (what the old firmware logged)
+  EXPECT_NE(replayWithGuard(0, 10.3023f, false, from, to), 0u);
+  EXPECT_NE(replayWithGuard(1, 18.2564f, false, from, to), 0u);
+  // With the guard they do not
+  EXPECT_EQ(replayWithGuard(0, 10.3023f, true, from, to), 0u);
+  EXPECT_EQ(replayWithGuard(1, 18.2564f, true, from, to), 0u);
+  // The real pour on tap 3 is still detected while it is falling
+  const uint64_t t3 = replayWithGuard(2, 7.2287f, true, from, to);
+  EXPECT_NE(t3, 0u);
+  EXPECT_LT(t3, 95123000u);  // the pour ends ~122.7 s
+}
+
+// --- Pour with a jolt at the start, tap 1, 2026-12-19 20:09 ---
+// The weight had drifted up to ~10.59 kg (old baseline 10.2954). The pour began,
+// a jolt added +0.15 kg to the filtered weight for ~4 s. The old rule compared
+// with the old baseline (10.2954 + 0.4 = 10.6954), saw a "large increase" and
+// Settling swallowed the pour (no pour logged). Data: test/data/jolt_pour_replay.csv
+
+struct JoltSample { uint64_t t; float filtered; float raw; };
+
+static std::vector<JoltSample> loadJolt() {
+  std::vector<JoltSample> out;
+  std::ifstream f(std::string(TEST_DATA_DIR) + "/jolt_pour_replay.csv");
+  std::string line;
+  std::getline(f, line);
+  while (std::getline(f, line)) {
+    std::stringstream ss(line);
+    std::string a, b, c;
+    std::getline(ss, a, ','); std::getline(ss, b, ','); std::getline(ss, c, ',');
+    out.push_back({std::stoull(a), std::stof(b), std::stof(c)});
+  }
+  return out;
+}
+
+// Longest run of consecutive readings at or above ref + threshold
+static int largeIncreaseRun(bool followDrift) {
+  const float baseline = 10.2954f, threshold = 0.4f;
+  DriftReference drift;
+  float seed = 0;
+  int run = 0, longest = 0;
+  for (const JoltSample& s : loadJolt()) {
+    if (seed == 0) seed = s.filtered;  // the weight had sat at this level for a while
+    const float ref = drift.update(seed, s.filtered, static_cast<uint32_t>(s.t - 96000000));
+    const float level = followDrift ? ref : baseline;
+    run = (s.filtered >= level + threshold) ? run + 1 : 0;
+    if (run > longest) longest = run;
+  }
+  return longest;
+}
+
+TEST(JoltPourTest, OldRuleSawALargeIncrease) {
+  EXPECT_GE(largeIncreaseRun(false), 3);  // what the device did
+}
+
+TEST(JoltPourTest, DriftLevelRuleDoesNotSeeALargeIncrease) {
+  EXPECT_LT(largeIncreaseRun(true), 3);
+}
+
+TEST(JoltPourTest, PourIsStillDetectedAndStartsFromTheDriftedLevel) {
+  DriftReference drift;
+  SlopeWindow w;
+  float seed = 0;
+  int hits = 0;
+  uint64_t trigger = 0;
+  float preLevel = 0, last = 0;
+  for (const JoltSample& s : loadJolt()) {
+    if (seed == 0) seed = s.filtered;
+    const uint32_t now = static_cast<uint32_t>(s.t - 96000000);
+    const float ref = drift.update(seed, s.filtered, now);
+    w.push(s.filtered, now);
+    float sl;
+    const bool pourLike = w.slope(sl) && sl < POUR_SLOPE_THRESHOLD && sl >= MIN_POUR_SLOPE && sl <= MAX_POUR_SLOPE;
+    hits = (pourLike && s.filtered < ref - POUR_START_MIN_DROP) ? hits + 1 : 0;
+    if (hits >= 2 && !trigger) { trigger = s.t; preLevel = ref; }
+    last = s.filtered;
+  }
+  ASSERT_TRUE(trigger != 0);
+  EXPECT_NEAR(preLevel, 10.59f, 0.03f);    // measured from where the weight sat
+  EXPECT_GT(preLevel - last, 0.25f);       // a real drop follows (trace ends before it settles)
+}
+
+// Longest time the filtered weight stayed continuously at or above the old limit
+static uint64_t longestAboveOldLimitMs() {
+  const float limit = 10.2954f + 0.4f;
+  uint64_t since = 0, longest = 0;
+  bool above = false;
+  for (const JoltSample& s : loadJolt()) {
+    if (s.filtered >= limit) {
+      if (!above) { since = s.t; above = true; }
+      if (s.t - since > longest) longest = s.t - since;
+    } else {
+      above = false;
+    }
+  }
+  return longest;
+}
+
+TEST(JoltPourTest, TheJoltIsTooShortToChangeTheStableLevel) {
+  const uint64_t ms = longestAboveOldLimitMs();
+  EXPECT_GT(ms, 1000u);   // it did exceed the limit (this is what fooled the old rule)
+  EXPECT_LT(ms, 8000u);   // but far shorter than the 8 s a real addition must hold
+}
+
+// The Stable large-increase confirmation as in ChangeDetection: only calm
+// readings count, they must span 8 s and be at least 3. Returns the time the
+// increase is confirmed (0 = never).
+struct IncSample { uint64_t t; float filtered; float raw; };
+
+static uint64_t increaseConfirmedAt(const std::vector<IncSample>& v, float limit) {
+  int readings = 0;
+  uint64_t since = 0;
+  for (const IncSample& s : v) {
+    if (s.filtered >= limit) {
+      if (DisturbanceGuard::isCalm(s.raw, s.filtered)) {
+        if (readings == 0) since = s.t;
+        readings++;
+        if (readings >= 3 && s.t - since >= 8000) return s.t;
+      }
+    } else {
+      readings = 0;
+    }
+  }
+  return 0;
+}
+
+TEST(JoltPourTest, CalmRuleRejectsTheJoltEvenAgainstTheOldLimit) {
+  std::vector<IncSample> v;
+  for (const JoltSample& s : loadJolt()) v.push_back({s.t, s.filtered, s.raw});
+  EXPECT_EQ(increaseConfirmedAt(v, 10.2954f + 0.4f), 0u);
+}
+
+TEST(JoltPourTest, WeightReallyAddedIsConfirmedAfterItSettles) {
+  // +0.6 kg step at 20 s; the filter follows with a lag, raw is steady
+  std::vector<IncSample> v;
+  float filt = 10.0f;
+  uint64_t confirmed = 0;
+  for (int i = 0; i < 120; i++) {  // one reading per 0.6 s, 72 s
+    const uint64_t t = 1000000 + i * 600;
+    const float raw = i < 33 ? 10.0f : 10.6f;
+    filt += (raw - filt) * 0.15f;
+    v.push_back({t, filt, raw});
+  }
+  confirmed = increaseConfirmedAt(v, 10.0f + 0.4f);
+  ASSERT_TRUE(confirmed != 0);
+  EXPECT_LT(confirmed - (1000000 + 33 * 600), 30000u);  // within 30 s of the step
 }

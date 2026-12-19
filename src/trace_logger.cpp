@@ -51,11 +51,19 @@ const char* triggerName(ChangeDetectionEventType type) {
       return "POUR_CANCELLED";
     case ChangeDetectionEventType::KEG_REMOVED:
       return "KEG_REMOVED";
+    case ChangeDetectionEventType::POUR_COMPLETED:
+      return "POUR_COMPLETED";  // the end of a long pour is otherwise cut off
+    case ChangeDetectionEventType::COMMON_DISTURBANCE:
+      return "COMMON_DISTURBANCE";
     default:
       return "";
   }
 }
 }  // namespace
+
+bool TraceLogger::extendsWindow(ChangeDetectionEventType type) {
+  return type == ChangeDetectionEventType::STABLE_LEVEL;
+}
 
 bool TraceLogger::isTrigger(ChangeDetectionEventType type) {
   return triggerName(type)[0] != '\0';
@@ -85,7 +93,7 @@ void TraceLogger::sample(UnitIndex idx, uint32_t timestampMs, float weightKg,
 }
 
 void TraceLogger::trigger(const ChangeDetectionEvent& event, uint32_t bootId) {
-  if (!isTrigger(event.type) || !hasCard()) return;
+  if ((!isTrigger(event.type) && !extendsWindow(event.type)) || !hasCard()) return;
 
   const int i = static_cast<int>(event.unitIndex);
   if (i < 0 || i >= MAX_SCALES) return;
@@ -93,22 +101,25 @@ void TraceLogger::trigger(const ChangeDetectionEvent& event, uint32_t bootId) {
   const uint32_t eventMs = static_cast<uint32_t>(event.timestampMs);
   Capture& cap = _captures[i];
 
+  // A settling event never opens a window by itself
+  if (!cap.active && !isTrigger(event.type)) return;
+
   if (cap.active) {
     // Already capturing: extend the window and keep the first trigger as the
     // reference, the extra event is only noted by the longer window
-    const uint32_t newUntil = eventMs + TRACE_WINDOW_MS;
+    const uint32_t newUntil = eventMs + TRACE_POST_MS;
     if (static_cast<int32_t>(newUntil - cap.untilMs) > 0) cap.untilMs = newUntil;
     return;
   }
 
-  // Open a window that starts TRACE_WINDOW_MS before the event
+  // Open a window that starts TRACE_PRE_MS before the event
   portENTER_CRITICAL(&_lock);
   const Ring& ring = _rings[i];
   uint32_t first = ring.seq > TRACE_RING_SAMPLES ? ring.seq - TRACE_RING_SAMPLES : 0;
   uint32_t start = ring.seq;
   while (start > first) {
     const Sample& s = ring.samples[(start - 1) % TRACE_RING_SAMPLES];
-    if (static_cast<int32_t>(eventMs - s.ms) > static_cast<int32_t>(TRACE_WINDOW_MS)) break;
+    if (static_cast<int32_t>(eventMs - s.ms) > static_cast<int32_t>(TRACE_PRE_MS)) break;
     start--;
   }
   cap.flushedSeq = start;
@@ -116,9 +127,14 @@ void TraceLogger::trigger(const ChangeDetectionEvent& event, uint32_t bootId) {
 
   cap.active = true;
   cap.triggerMs = eventMs;
-  cap.untilMs = eventMs + TRACE_WINDOW_MS;
+  cap.untilMs = eventMs + TRACE_POST_MS;
   cap.bootId = bootId;
   cap.eventName = triggerName(event.type);
+}
+
+String TraceLogger::fileName(int generation) {
+  if (generation <= 0) return TRACE_FILENAME;
+  return String("/trace") + generation + ".csv";
 }
 
 void TraceLogger::rotateIfNeeded() {
@@ -129,8 +145,13 @@ void TraceLogger::rotateIfNeeded() {
   file.close();
 
   if (size > TRACE_MAX_FILE_SIZE) {
-    mySdStorage.remove(TRACE_FILENAME_OLD);
-    mySdStorage.rename(TRACE_FILENAME, TRACE_FILENAME_OLD);
+    // trace7 -> trace8 ... trace -> trace1, the oldest generation is dropped
+    mySdStorage.remove(fileName(TRACE_FILE_GENERATIONS));
+    for (int g = TRACE_FILE_GENERATIONS - 1; g >= 0; g--) {
+      if (mySdStorage.exists(fileName(g))) {
+        mySdStorage.rename(fileName(g), fileName(g + 1));
+      }
+    }
   }
 #endif
 }
