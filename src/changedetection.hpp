@@ -30,6 +30,7 @@
 #include <drift_reference.hpp>
 #include <disturbance_guard.hpp>
 #include <held_pour.hpp>
+#include <pour_start_level.hpp>
 #include <slope_window.hpp>
 #include <weightvolume.hpp>
 
@@ -198,6 +199,7 @@ struct ChangeDetectionInstance {
   SlopeWindow slopeWin;
   int pourHits = 0;  // Consecutive updates with a pour-like window slope
   DriftReference driftRef;  // Follows slow thermal drift while Stable
+  PourStartLevel startLevel;  // Recent calm weights: where a pour started from
 
   // Pour tracking
   float prePourWeight = 0.0f;   // Weight before pour started

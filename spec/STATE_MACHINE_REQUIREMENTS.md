@@ -236,7 +236,7 @@ A weight is "stabilized" when the Kalman filter slope remains within acceptable 
 **Exit Conditions:**
 
 1. **Pour Detected** (weight dropping with sustained negative slope)
-   - Condition: 5 s window slope `< pourSlopeThreshold` AND within realistic range (-0.15 to -0.006; was -0.008, lowered so slow foamy half-glass pours register, fridge ramps reach -0.004 over 5 s), on 2 consecutive readings (the window reports nothing until 70 % filled), AND the weight already `< stableWeight - 0.02 kg` (a weight above the baseline that falls back toward it, e.g. a thermal swing, is not a pour; 4 false POURING events on 2026-12-18 had weight 0.05-0.12 kg above the baseline, real pours triggered 0.037-0.049 kg below it)
+   - Condition: 5 s window slope `< pourSlopeThreshold` AND within realistic range (-0.15 to -0.005; was -0.008, then -0.006, lowered so slow foamy pours register: a week of traces gave no false pour at -0.005 and the first one at -0.004), on 2 consecutive readings (the window reports nothing until 70 % filled), AND the weight already `< stableWeight - 0.02 kg` (a weight above the baseline that falls back toward it, e.g. a thermal swing, is not a pour; 4 false POURING events on 2026-12-18 had weight 0.05-0.12 kg above the baseline, real pours triggered 0.037-0.049 kg below it)
    - Validation: 2 consecutive pour-like window slopes (replaces the older >=3 fast-filter readings)
    - Pour end / settling: |window slope| < 0.0015 kg/s for 6 s (symmetric, a rising weight is not settled). A weight still falling faster than 0.0035 kg/s (slow trickle after a bump) is not baselined on the 30 s settling timeout (waits up to 60 s) and gets up to 2x the pour timeout. A calm weight that is not below the pre-pour level keeps the pour open until the pour timeout, then is cancelled as DROP_TOO_SMALL.
    - Action: Transition to POURING
@@ -263,7 +263,7 @@ A weight is "stabilized" when the Kalman filter slope remains within acceptable 
 **Purpose:** Detect and measure active pour event
 
 **Data State:**
-- `prePourWeight = stableWeight` (weight before pour started)
+- `prePourWeight` = the level the pour started from (`src/pour_start_level.hpp`): walk back from the trigger along the fall over the last 90 s of calm readings (|raw - filtered| < 0.03 kg, one per second) to where it began. The drift reference lags a weight rising with the fridge cycle and made a ~0.25 kg pour read 0.152 kg; with fewer than 3 readings it falls back to the drift reference
 - `stableWeight` NOT MODIFIED during pour
 - Slope tracking continuing
 - `pourVolume` accumulating

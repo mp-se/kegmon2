@@ -525,6 +525,7 @@ void ChangeDetection::resetDualFilterSlope(UnitIndex idx) {
   scale.slopeWin.clear();
   scale.pourHits = 0;
   scale.driftRef.clear();
+  scale.startLevel.clear();
 
   // Reset the diagnostic slope tracking
   scale.lastInstantSlope = 0.0f;
@@ -936,6 +937,8 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
       // swallows the pour (2026-12-19 20:09, 18 Dec 16:01).
       const float driftLevel =
           scale.driftRef.update(scale.stableWeight, currentWeight, timestampMs);
+      scale.startLevel.push(currentWeight,
+                            PourStartLevel::isCalm(result.raw, currentWeight), timestampMs);
       if (!isWeightValid(currentWeight, idx)) {
         transitionState(idx, ChangeDetectionState::InvalidWeight, timestampMs);
         fireInvalidWeightEvent(idx, currentWeight, timestampMs);
@@ -1011,7 +1014,10 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
               F("CD  : STABLE->POURING - weight drop detected: %F kg" CR),
               rawWeightDrop);
           scale.pourHits = 0;
-          scale.prePourWeight = pourRef;  // level just before the pour, not the old baseline
+          // Level the pour started from: where the fall began, found by walking
+          // back from here. The drift reference lags a weight that is rising with
+          // the fridge cycle and made a 0.25 kg pour read 0.152 kg (2026-12-20).
+          scale.prePourWeight = scale.startLevel.level(pourRef);
           scale.pourBaseline = scale.stableWeight;  // for the held-pour check
           // Poured in rounds (foam): a new pour soon after a held one continues
           // it, so both count as one pour measured from the first start level.

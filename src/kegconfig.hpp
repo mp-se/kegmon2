@@ -132,7 +132,11 @@ class KegConfig : public BaseConfig {
   float _pourSlopeThreshold =
       -0.001f;  // kg/sec minimum downward slope (for slow pours) - lowered from -0.002 to catch gradual weight loss
   float _minPourSlope = -0.15f;  // kg/sec maximum flow rate (fastest realistic pour)
-  float _maxPourSlope = -0.006f;  // kg/sec minimum flow rate (slowest realistic pour); fridge ramps reach -0.004 over 5 s
+  // kg/sec minimum flow rate (slowest realistic pour). Fridge ramps reach -0.004
+  // over 5 s; -0.005 added no false pour in a week of traces, -0.004 did (the
+  // trigger count is in test/slope_window_test.cpp). Was -0.006: a 35 cl pour at
+  // -0.0055 kg/s was shown as pouring only when it was almost over.
+  float _maxPourSlope = -0.005f;
 
  public:
   KegConfig(String baseMDNS, String fileName);

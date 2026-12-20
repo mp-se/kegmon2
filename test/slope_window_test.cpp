@@ -10,12 +10,13 @@
 #include "disturbance_guard.hpp"
 #include "drift_reference.hpp"
 #include "held_pour.hpp"
+#include "pour_start_level.hpp"
 #include "slope_window.hpp"
 
 // Pour trigger limits as configured in KegConfig (kg/s)
 static const float POUR_SLOPE_THRESHOLD = -0.001f;
 static const float MIN_POUR_SLOPE = -0.15f;   // fastest realistic pour
-static const float MAX_POUR_SLOPE = -0.006f;  // slowest realistic pour (was -0.008)
+static const float MAX_POUR_SLOPE = -0.005f;  // slowest realistic pour (was -0.008, then -0.006)
 // A pour only starts once the weight is this far below the baseline (ChangeDetection)
 static const float POUR_START_MIN_DROP = 0.02f;
 static const float OLD_MAX_POUR_SLOPE = -0.008f;  // limit the old cumulative rule was tuned with
@@ -106,7 +107,8 @@ static std::vector<Trace> loadTraces() {
 
 // Same rule as ChangeDetection::isPourDetected + two consecutive hits.
 // Returns trigger time (rel_ms) or LONG_MAX. steepest = steepest window slope seen.
-static long replayTrigger(const Trace& t, float& steepest, bool requireBelowBaseline = true) {
+static long replayTrigger(const Trace& t, float& steepest, bool requireBelowBaseline = true,
+                          float maxSlope = MAX_POUR_SLOPE) {
   SlopeWindow w;
   DriftReference drift;
   int hits = 0;
@@ -120,7 +122,7 @@ static long replayTrigger(const Trace& t, float& steepest, bool requireBelowBase
     const bool valid = w.slope(s);
     if (valid && s < steepest) steepest = s;
     const bool pourLike = valid && s < POUR_SLOPE_THRESHOLD &&
-                          s >= MIN_POUR_SLOPE && s <= MAX_POUR_SLOPE;
+                          s >= MIN_POUR_SLOPE && s <= maxSlope;
     const bool belowBaseline = t.weight[i] < ref - POUR_START_MIN_DROP;
     hits = (pourLike && (belowBaseline || !requireBelowBaseline)) ? hits + 1 : 0;
     if (hits >= 2 && trigger == 0x7fffffff) trigger = t.relMs[i];
@@ -418,7 +420,8 @@ TEST(DisturbanceGuardTest, HoldOffEndsAfterTheLastJump) {
 // The pour trigger as in ChangeDetection, with the guard holding off pour hits.
 // Returns trigger time (0 = none) for one scale inside [from, to).
 static uint64_t replayWithGuard(int scale, float baseline, bool useGuard,
-                                uint64_t from, uint64_t to) {
+                                uint64_t from, uint64_t to,
+                                float maxSlope = MAX_POUR_SLOPE) {
   DisturbanceGuard g;
   SlopeWindow w;
   DriftReference drift;
@@ -435,7 +438,7 @@ static uint64_t replayWithGuard(int scale, float baseline, bool useGuard,
     w.push(s.filtered, now);
     float sl;
     const bool valid = w.slope(sl);
-    const bool pourLike = valid && sl < POUR_SLOPE_THRESHOLD && sl >= MIN_POUR_SLOPE && sl <= MAX_POUR_SLOPE;
+    const bool pourLike = valid && sl < POUR_SLOPE_THRESHOLD && sl >= MIN_POUR_SLOPE && sl <= maxSlope;
     const bool below = s.filtered < ref - POUR_START_MIN_DROP;
     const bool held = useGuard && g.active(s.t);
     hits = (!held && pourLike && below) ? hits + 1 : 0;
@@ -591,4 +594,243 @@ TEST(JoltPourTest, WeightReallyAddedIsConfirmedAfterItSettles) {
   confirmed = increaseConfirmedAt(v, 10.0f + 0.4f);
   ASSERT_TRUE(confirmed != 0);
   EXPECT_LT(confirmed - (1000000 + 33 * 600), 30000u);  // within 30 s of the step
+}
+
+// --- Slow pour from a drifted-up level, tap 1, 2026-12-20 17:06 (device time) ---
+// A 35 cl glass. The weight had crept up ~0.13 kg above the stable level
+// (9.96) with the fridge cycle, two common disturbances hit just before the
+// pour, then the weight fell steadily at -0.0055 kg/s for ~45 s. That is just
+// above the -0.006 limit, so POURING was not shown until the pour was almost
+// over (weight 9.889 of a fall from ~10.10 to 9.857) and the drift reference
+// (10.0105, lagging the rising weight) made the recorded pour 0.152 L instead of
+// ~0.24 L. Data: test/data/slow_pour_replay.csv (all taps, scale 0-based).
+//
+// A sweep of the limit over every trace on the device (boots 7-11, one week,
+// 17 recorded pours) gave the number of triggers without a recorded pour:
+//   -0.006: 1   -0.005: 1   -0.004: 2   -0.0035: 3   -0.003: 4   -0.0025/-0.002: 5
+// (-0.005 added no false trigger, -0.004 added the first one.)
+
+static std::vector<Sample> loadSlowPour() {
+  std::vector<Sample> out;
+  std::ifstream f(std::string(TEST_DATA_DIR) + "/slow_pour_replay.csv");
+  std::string line;
+  std::getline(f, line);  // header
+  while (std::getline(f, line)) {
+    std::stringstream ss(line);
+    std::string a, b, c, d;
+    std::getline(ss, a, ','); std::getline(ss, b, ',');
+    std::getline(ss, c, ','); std::getline(ss, d, ',');
+    out.push_back({std::stoi(a), std::stoull(b), std::stof(c), std::stof(d)});
+  }
+  return out;
+}
+
+// Pour trigger for tap 1 as ChangeDetection does it. The drift reference is the
+// value the device had (prePour 10.0105 in data.csv); the window is too short
+// to rebuild it.
+static uint64_t slowPourTrigger(float maxSlope) {
+  const float deviceRef = 10.0105f;
+  DisturbanceGuard g;
+  SlopeWindow w;
+  int hits = 0;
+  for (const Sample& s : loadSlowPour()) {
+    g.update(s.scale, s.raw, s.filtered, s.t);
+    if (s.scale != 0) continue;
+    w.push(s.filtered, s.t);
+    float sl;
+    const bool pourLike = w.slope(sl) && sl < POUR_SLOPE_THRESHOLD &&
+                          sl >= MIN_POUR_SLOPE && sl <= maxSlope;
+    const bool below = s.filtered < deviceRef - POUR_START_MIN_DROP;
+    hits = (!g.active(s.t) && pourLike && below) ? hits + 1 : 0;
+    if (hits >= 2) return s.t;
+  }
+  return 0;
+}
+
+TEST(SlowPourLimitTest, ReplayReproducesTheLateTriggerOfTheDevice) {
+  EXPECT_EQ(slowPourTrigger(-0.006f), 24613761u);  // POURING in data.csv
+}
+
+TEST(SlowPourLimitTest, LimitMinus0005TriggersAbout18SecondsEarlier) {
+  const uint64_t now = slowPourTrigger(-0.006f);
+  const uint64_t earlier = slowPourTrigger(-0.005f);
+  ASSERT_NE(earlier, 0u);
+  EXPECT_GE(now - earlier, 15000u);
+  EXPECT_LE(now - earlier, 20000u);
+  // still after the pour began (~24.575 M ms, 24.57 M is the start jolt)
+  EXPECT_GT(earlier, 24575000u);
+}
+
+TEST(SlowPourLimitTest, LowerLimitsDoNotHelpThisPourFurther) {
+  // From here the weight must be 0.02 kg below the reference, which it only is
+  // at 9.99 kg. The reference, not the limit, now decides.
+  const uint64_t at5 = slowPourTrigger(-0.005f);
+  EXPECT_EQ(slowPourTrigger(-0.004f), at5);
+  EXPECT_EQ(slowPourTrigger(-0.003f), at5);
+  EXPECT_EQ(slowPourTrigger(-0.002f), at5);
+}
+
+TEST(SlowPourLimitTest, TheRealFallIsLargerThanTheRecordedPour) {
+  float before = 0, last = 0;
+  for (const Sample& s : loadSlowPour()) {
+    if (s.scale != 0) continue;
+    if (s.t <= 24544246u) before = s.filtered;  // calm, just before the jolts
+    last = s.filtered;
+  }
+  EXPECT_NEAR(before, 10.094f, 0.005f);
+  EXPECT_NEAR(last, 9.858f, 0.005f);
+  // the device recorded 0.152 kg (10.0105 -> 9.858): the reference lagged
+  EXPECT_GT(before - last, 0.152f + 0.07f);
+}
+
+TEST(SlowPourLimitTest, LimitMinus0005StillIgnoresRecordedThermalAndQuietTraces) {
+  int checked = 0, poursFound = 0;
+  for (const Trace& t : loadTraces()) {
+    float steepest;
+    const long trig = replayTrigger(t, steepest, true, -0.005f);
+    if (t.label == "thermal" || t.label == "quiet" || t.label == "phantom") {
+      checked++;
+      EXPECT_EQ(trig, 0x7fffffff) << t.id << " false pour trigger";
+    } else if (t.label == "pour") {
+      poursFound++;
+      EXPECT_LE(trig, 0) << t.id << " pour not detected in time";
+    }
+  }
+  EXPECT_EQ(checked, 10);
+  EXPECT_EQ(poursFound, 4);
+}
+
+TEST(SlowPourLimitTest, LimitMinus0005StillHoldsOffTheJoltFalsePours) {
+  const uint64_t from = 95100000, to = 95140000;
+  EXPECT_EQ(replayWithGuard(0, 10.3023f, true, from, to, -0.005f), 0u);
+  EXPECT_EQ(replayWithGuard(1, 18.2564f, true, from, to, -0.005f), 0u);
+  EXPECT_NE(replayWithGuard(2, 7.2287f, true, from, to, -0.005f), 0u);
+}
+
+// --- Level a pour started from (PourStartLevel) ---
+
+// Replays a recorded pour and returns the start level found at the trigger.
+// ref = drift reference at the trigger.
+static float startLevelAtTrigger(const Trace& t, float& ref) {
+  SlopeWindow w;
+  DriftReference drift;
+  PourStartLevel psl;
+  int hits = 0;
+  for (size_t i = 0; i < t.relMs.size(); i++) {
+    const uint32_t now = static_cast<uint32_t>(t.relMs[i] + 100000);
+    ref = drift.update(t.baseline, t.weight[i], now);
+    w.push(t.weight[i], now);
+    psl.push(t.weight[i], true, now);  // these traces have no raw column
+    float s;
+    const bool pourLike = w.slope(s) && s < POUR_SLOPE_THRESHOLD && s >= MIN_POUR_SLOPE && s <= MAX_POUR_SLOPE;
+    hits = (pourLike && t.weight[i] < ref - POUR_START_MIN_DROP) ? hits + 1 : 0;
+    if (hits >= 2) return psl.level(ref);
+  }
+  return -1;
+}
+
+TEST(PourStartLevelTest, NormalPoursStartWhereTheReferenceAlreadyIs) {
+  int n = 0;
+  for (const Trace& t : loadTraces()) {
+    if (t.label != "pour") continue;
+    n++;
+    float ref = 0;
+    const float level = startLevelAtTrigger(t, ref);
+    EXPECT_NEAR(level, ref, 0.01f) << t.id;
+  }
+  EXPECT_EQ(n, 4);
+}
+
+TEST(PourStartLevelTest, SlowPourFromADriftedUpLevelStartsAtTheRealTop) {
+  // 2026-12-19 17:35: the reference lagged 0.25 kg behind a weight that had
+  // drifted up, the pour really started at 10.9745 (the recorded pour 0.312 L,
+  // the real one ~0.41 L).
+  int n = 0;
+  for (const Trace& t : loadTraces()) {
+    if (t.label != "pour_slow_drift") continue;
+    n++;
+    float ref = 0;
+    const float level = startLevelAtTrigger(t, ref);
+    EXPECT_NEAR(level, 10.9745f, 0.01f);
+    EXPECT_GT(level - ref, 0.2f);
+  }
+  EXPECT_EQ(n, 1);
+}
+
+TEST(PourStartLevelTest, JoltBeforeThePourIsNotTakenForTheTop) {
+  // 2026-12-20 17:06 tap 1: the filtered weight was dragged +0.03 kg by a jolt.
+  // The weight before the jolts was ~10.094, the real fall began at ~10.10.
+  PourStartLevel psl;
+  PourStartLevel loose;  // calm limit of the large-increase rule (0.05)
+  uint64_t trigger = 0;
+  {
+    DisturbanceGuard g;
+    SlopeWindow w;
+    int hits = 0;
+    for (const Sample& s : loadSlowPour()) {
+      g.update(s.scale, s.raw, s.filtered, s.t);
+      if (s.scale != 0) continue;
+      w.push(s.filtered, s.t);
+      psl.push(s.filtered, PourStartLevel::isCalm(s.raw, s.filtered), s.t);
+      loose.push(s.filtered, DisturbanceGuard::isCalm(s.raw, s.filtered), s.t);
+      float sl;
+      const bool pourLike = w.slope(sl) && sl < POUR_SLOPE_THRESHOLD && sl >= MIN_POUR_SLOPE && sl <= -0.005f;
+      hits = (!g.active(s.t) && pourLike && s.filtered < 10.0105f - POUR_START_MIN_DROP) ? hits + 1 : 0;
+      if (hits >= 2) { trigger = s.t; break; }
+    }
+  }
+  ASSERT_NE(trigger, 0u);
+  EXPECT_NEAR(psl.level(10.0105f), 10.10f, 0.02f);
+  EXPECT_GT(loose.level(10.0105f), 10.12f);  // documents why the limit is 0.03, not 0.05
+  // vs the 9.858 kg the weight ended at: ~0.24 kg, the drift reference gave 0.152
+  EXPECT_GT(psl.level(10.0105f) - 9.858f, 0.23f);
+}
+
+TEST(PourStartLevelTest, SteadyWeightThenFallGivesTheSteadyLevel) {
+  PourStartLevel psl;
+  uint64_t t = 1000000;
+  for (int i = 0; i < 60; i++, t += 1000) psl.push(12.0f, true, t);
+  for (int i = 0; i < 20; i++, t += 1000) psl.push(12.0f - 0.01f * i, true, t);
+  EXPECT_NEAR(psl.level(11.5f), 12.0f, 0.001f);
+}
+
+TEST(PourStartLevelTest, RisingThermalDriftBeforeThePourIsFollowedToTheTop) {
+  PourStartLevel psl;
+  uint64_t t = 1000000;
+  for (int i = 0; i < 60; i++, t += 1000) psl.push(12.0f + 0.0005f * i, true, t);  // +0.03 kg
+  const float top = 12.0f + 0.0005f * 59;
+  for (int i = 0; i < 20; i++, t += 1000) psl.push(top - 0.01f * (i + 1), true, t);
+  EXPECT_NEAR(psl.level(11.0f), top, 0.001f);
+}
+
+TEST(PourStartLevelTest, NotCalmReadingsAreIgnored) {
+  PourStartLevel psl;
+  uint64_t t = 1000000;
+  for (int i = 0; i < 30; i++, t += 1000) psl.push(12.0f, true, t);
+  psl.push(12.5f, false, t); t += 1000;  // spike
+  for (int i = 0; i < 10; i++, t += 1000) psl.push(12.0f - 0.01f * i, true, t);
+  EXPECT_NEAR(psl.level(11.0f), 12.0f, 0.001f);
+}
+
+TEST(PourStartLevelTest, TooLittleHistoryFallsBackToTheReference) {
+  PourStartLevel psl;
+  EXPECT_FLOAT_EQ(psl.level(7.5f), 7.5f);
+  psl.push(8.0f, true, 1000);
+  psl.push(8.0f, true, 2000);
+  EXPECT_FLOAT_EQ(psl.level(7.5f), 7.5f);
+  psl.push(8.0f, true, 3000);
+  EXPECT_FLOAT_EQ(psl.level(7.5f), 8.0f);
+  psl.clear();
+  EXPECT_FLOAT_EQ(psl.level(7.5f), 7.5f);
+}
+
+TEST(PourStartLevelTest, WeightThatWasLowerBeforeTheFallIsNotPartOfIt) {
+  // 5 min at 10.0, a step up to 10.3 (keg touched), then a fall: the pour
+  // started from the step, not from the old level.
+  PourStartLevel psl;
+  uint64_t t = 1000000;
+  for (int i = 0; i < 30; i++, t += 1000) psl.push(10.0f, true, t);
+  for (int i = 0; i < 30; i++, t += 1000) psl.push(10.3f, true, t);
+  for (int i = 0; i < 15; i++, t += 1000) psl.push(10.3f - 0.01f * (i + 1), true, t);
+  EXPECT_NEAR(psl.level(10.0f), 10.3f, 0.001f);
 }
