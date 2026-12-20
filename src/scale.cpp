@@ -220,7 +220,20 @@ void Scale::setupScale(UnitIndex idx, bool force, int pinData, int pinClock) {
 
     setScaleFactor(idx);
 
-    if (_hxScale[idx]->is_ready()) {
+    // The chip can be slow to deliver its first conversion, and after a
+    // software reset (OTA) it may be stuck halfway through a read. Wait a
+    // moment, then power cycle it (SCK high > 60 us) and wait again before
+    // giving up, since a disabled scale stays off until the next reboot.
+    bool ready = _hxScale[idx]->wait_ready_timeout(300, 5);
+    if (!ready) {
+      Log.warning(F("SCAL: HX711 not ready, resetting chip [%d]." CR), idx);
+      _hxScale[idx]->power_down();
+      delay(1);
+      _hxScale[idx]->power_up();
+      ready = _hxScale[idx]->wait_ready_timeout(1000, 10);
+    }
+
+    if (ready) {
       Log.notice(F("SCAL: HX711 scale found [%d]." CR), idx);
     } else {
       Log.error(
