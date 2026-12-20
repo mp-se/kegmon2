@@ -142,16 +142,16 @@ To keep the rotating files from filling up with identical rows (an empty scale u
 
 Triggers: `WEIGHT_CHANGE_DETECTED`, `POURING`, `POUR_CANCELLED`, `POUR_COMPLETED`, `KEG_REMOVED`, `COMMON_DISTURBANCE`.
 
-For each trigger the readings of the **60 s before** and the **60 s after** are written (a trigger inside an open window extends it, and so does `STABLE_LEVEL`, so the weight settling after a change is included). A slow pour can fall for 20+ s before it is detected and take 45+ s, which 30 s windows cut off. A pour that is held back (see held pours in `STATE_MACHINE_REQUIREMENTS.md`) triggers when it is released or dropped, which can be up to 10 min later. The scale task keeps the last 320 readings per scale in RAM (about 14 kB in total) and the main loop writes them to the card in batches.
+For each trigger the readings of the **60 s before** and the **60 s after** are written (a trigger inside an open window extends it, and so does `STABLE_LEVEL`, so the weight settling after a change is included). A slow pour can fall for 20+ s before it is detected and take 45+ s, which 30 s windows cut off. A pour that is held back (see held pours in `STATE_MACHINE_REQUIREMENTS.md`) triggers when it is released or dropped, which can be up to 10 min later. The scale task keeps the last 320 readings per scale in RAM (about 20 kB in total) and the main loop writes them to the card in batches.
 
 ```
-BootId,UptimeMs,Scale,TriggerEvent,RelMs,WeightKg,RawKg
-7,1234500,1,WEIGHT_CHANGE_DETECTED,-29900,12.1342,12.1351
+BootId,UptimeMs,Scale,TriggerEvent,RelMs,WeightKg,RawKg,TempC
+7,1234500,1,WEIGHT_CHANGE_DETECTED,-29900,12.1342,12.1351,3.44
 ...
-7,1234500,1,WEIGHT_CHANGE_DETECTED,0,12.0012,12.0025
+7,1234500,1,WEIGHT_CHANGE_DETECTED,0,12.0012,12.0025,3.50
 ```
 
-`RelMs` is relative to the trigger (negative = before). `WeightKg` is the filtered weight the state machine used, `RawKg` the unfiltered reading. Match a window to its event row with `BootId` and the event time.
+`RelMs` is relative to the trigger (negative = before). `WeightKg` is the filtered weight the state machine used, `RawKg` the unfiltered reading. `TempC` is the latest reading of the scale's temperature sensor (empty if it has none), logged to see how much temperature drives the weight drift. The sensor updates slowly, so the value is a step function. Rows written before this column existed have only 7 fields. Match a window to its event row with `BootId` and the event time.
 
 ## Example
 

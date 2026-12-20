@@ -84,8 +84,25 @@ void scaleDetectionTask(void *parameter) {
   // Fire system startup event to mark the beginning of a monitoring session
   myChangeDetection.fireStartupEvent(millis());
 
+  // Temperature for the weight trace. The sensor changes slowly and the lookup
+  // allocates, so it is refreshed every few seconds instead of per reading.
+  constexpr uint32_t TRACE_TEMP_REFRESH_MS = 5000;
+  float traceTemp[MAX_SCALES];
+  for (int i = 0; i < MAX_SCALES; i++) traceTemp[i] = NAN;
+  uint32_t traceTempMs = 0;
+  bool traceTempValid = false;
+
   while (true) {
     uint32_t currentTimeMs = millis();
+
+    if (!traceTempValid || currentTimeMs - traceTempMs >= TRACE_TEMP_REFRESH_MS) {
+      for (int i = 0; i < MAX_SCALES; i++) {
+        traceTemp[i] = myTemp.getLastTempByIdC(
+            myConfig.getTempSensorId(static_cast<UnitIndex>(i)));
+      }
+      traceTempMs = currentTimeMs;
+      traceTempValid = true;
+    }
 
     for (int i = 0; i < MAX_SCALES; i++) {
         UnitIndex idx = static_cast<UnitIndex>(i);
@@ -95,7 +112,8 @@ void scaleDetectionTask(void *parameter) {
             myChangeDetection.update(idx, res, currentTimeMs);
             // Feed the weight trace ring buffer (written to SD on triggers)
             myTrace.sample(idx, currentTimeMs,
-                           myChangeDetection.getLastWeight(idx), res.raw);
+                           myChangeDetection.getLastWeight(idx), res.raw,
+                           traceTemp[i]);
         }
     }
 

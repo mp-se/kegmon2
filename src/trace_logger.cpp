@@ -78,7 +78,7 @@ bool TraceLogger::hasCard() const {
 }
 
 void TraceLogger::sample(UnitIndex idx, uint32_t timestampMs, float weightKg,
-                         float rawKg) {
+                         float rawKg, float tempC) {
   const int i = static_cast<int>(idx);
   if (i < 0 || i >= MAX_SCALES) return;
 
@@ -88,6 +88,7 @@ void TraceLogger::sample(UnitIndex idx, uint32_t timestampMs, float weightKg,
   s.ms = timestampMs;
   s.weight = weightKg;
   s.raw = rawKg;
+  s.temp = tempC;
   ring.seq++;
   portEXIT_CRITICAL(&_lock);
 }
@@ -194,18 +195,20 @@ void TraceLogger::flush(int scaleIdx) {
     rotateIfNeeded();
     File file = mySdStorage.open(TRACE_FILENAME, FILE_APPEND);
     if (file) {
-      char row[96];
+      char row[112];
       for (uint32_t k = 0; k < count; k++) {
         if (static_cast<int32_t>(batch[k].ms - cap.untilMs) > 0) {
           reachedEnd = true;
           break;
         }
-        snprintf(row, sizeof(row), "%lu,%lu,%d,%s,%ld,%g,%g",
+        char temp[12] = "";  // empty when there is no sensor
+        if (!isnan(batch[k].temp)) snprintf(temp, sizeof(temp), "%.2f", batch[k].temp);
+        snprintf(row, sizeof(row), "%lu,%lu,%d,%s,%ld,%g,%g,%s",
                  static_cast<unsigned long>(cap.bootId),
                  static_cast<unsigned long>(batch[k].ms), scaleIdx + 1,
                  cap.eventName,
                  static_cast<long>(static_cast<int32_t>(batch[k].ms - cap.triggerMs)),
-                 batch[k].weight, batch[k].raw);
+                 batch[k].weight, batch[k].raw, temp);
         file.println(row);
         written++;
       }

@@ -56,17 +56,20 @@
  * ring buffers are protected by a spinlock.
  *
  * File format (CSV, one row per sample):
- *   boot_id,uptime_ms,scale,trigger_event,rel_ms,weight_kg,raw_kg
- * rel_ms is relative to the trigger (negative = before). A row with the
- * trigger name in the last column of an additional trigger inside an open
- * capture window is written as an extra marker row (weight and raw empty).
+ *   boot_id,uptime_ms,scale,trigger_event,rel_ms,weight_kg,raw_kg,temp_c
+ * rel_ms is relative to the trigger (negative = before). temp_c is the
+ * temperature sensor of the scale (empty if none); older rows have no such
+ * column.
  */
 class TraceLogger {
  public:
   TraceLogger() = default;
 
   // Scale task: store a reading
-  void sample(UnitIndex idx, uint32_t timestampMs, float weightKg, float rawKg);
+  // tempC is the latest cached reading of the scale's temperature sensor
+  // (NAN when there is none)
+  void sample(UnitIndex idx, uint32_t timestampMs, float weightKg, float rawKg,
+              float tempC = NAN);
 
   // Main loop: an event fired, open (or extend) a capture window
   void trigger(const ChangeDetectionEvent& event, uint32_t bootId);
@@ -86,6 +89,7 @@ class TraceLogger {
     uint32_t ms = 0;
     float weight = 0.0f;
     float raw = 0.0f;
+    float temp = NAN;
   };
 
   struct Ring {
