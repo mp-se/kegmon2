@@ -32,6 +32,7 @@
 #include <held_pour.hpp>
 #include <pour_start_level.hpp>
 #include <slope_window.hpp>
+#include <slow_fall.hpp>
 #include <weightvolume.hpp>
 
 enum class ChangeDetectionState {
@@ -197,6 +198,7 @@ struct ChangeDetectionInstance {
   // settling use this slope; the cumulative averages above dilute with time
   // spent in Stable, so a pour long after the last stable level was missed.
   SlopeWindow slopeWin;
+  SlowFall slowFall;  // Steady slow fall over 15 s: a slow pour the 5 s window misses
   int pourHits = 0;  // Consecutive updates with a pour-like window slope
   DriftReference driftRef;  // Follows slow thermal drift while Stable
   PourStartLevel startLevel;  // Recent calm weights: where a pour started from

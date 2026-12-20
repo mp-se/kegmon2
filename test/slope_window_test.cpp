@@ -12,6 +12,7 @@
 #include "held_pour.hpp"
 #include "pour_start_level.hpp"
 #include "slope_window.hpp"
+#include "slow_fall.hpp"
 
 // Pour trigger limits as configured in KegConfig (kg/s)
 static const float POUR_SLOPE_THRESHOLD = -0.001f;
@@ -833,4 +834,139 @@ TEST(PourStartLevelTest, WeightThatWasLowerBeforeTheFallIsNotPartOfIt) {
   for (int i = 0; i < 30; i++, t += 1000) psl.push(10.3f, true, t);
   for (int i = 0; i < 15; i++, t += 1000) psl.push(10.3f - 0.01f * (i + 1), true, t);
   EXPECT_NEAR(psl.level(10.0f), 10.3f, 0.001f);
+}
+
+// --- Slow, steady fall (SlowFall) ---
+// tap 1, 2026-12-20 17:36 (device time): a 40 cl glass poured very slowly. The
+// weight fell from 9.603 to 9.438 kg over ~60 s, first at only -0.0023 kg/s,
+// later -0.005. The 5 s window needs -0.005, so POURING came at 122.7 s with
+// half of the fall already done. Case 0 of test/data/slow_fall_replay.csv.
+// Cases 1 and 2: tap 1, 2026-12-19 20:56 and 2026-12-20 17:28 - a steady fall
+// of ~0.2 kg over 1-1.5 min at -0.0034 kg/s that the device logged as
+// WEIGHT_CHANGE_DETECTED / SLOW_DECREASE (no pour). The slope is the same.
+
+struct FallSample { int cs; uint64_t t; float filtered; float raw; };
+
+static std::vector<FallSample> loadSlowFall(int cs) {
+  std::vector<FallSample> out;
+  std::ifstream f(std::string(TEST_DATA_DIR) + "/slow_fall_replay.csv");
+  std::string line;
+  std::getline(f, line);  // header
+  while (std::getline(f, line)) {
+    std::stringstream ss(line);
+    std::string a, b, c, d;
+    std::getline(ss, a, ','); std::getline(ss, b, ',');
+    std::getline(ss, c, ','); std::getline(ss, d, ',');
+    if (std::stoi(a) == cs) out.push_back({cs, std::stoull(b), std::stof(c), std::stof(d)});
+  }
+  return out;
+}
+
+// First time SlowFall reports a fall (0 = never)
+static uint64_t slowFallAt(int cs) {
+  SlowFall sf;
+  for (const FallSample& s : loadSlowFall(cs)) {
+    sf.push(s.filtered, s.t);
+    if (sf.detected()) return s.t;
+  }
+  return 0;
+}
+
+// The pour trigger of the device (5 s window, below the reference, two hits),
+// optionally with SlowFall as a second way to see a pour.
+static uint64_t slowPour2Trigger(bool withSlowFall) {
+  SlopeWindow w;
+  SlowFall sf;
+  DriftReference drift;
+  int hits = 0;
+  for (const FallSample& s : loadSlowFall(0)) {
+    const float ref = drift.update(9.5827f, s.filtered, static_cast<uint32_t>(s.t));
+    w.push(s.filtered, s.t);
+    sf.push(s.filtered, s.t);
+    float sl;
+    const bool a = w.slope(sl) && sl < POUR_SLOPE_THRESHOLD && sl >= MIN_POUR_SLOPE && sl <= MAX_POUR_SLOPE;
+    const bool b = withSlowFall && sf.detected();
+    hits = ((a || b) && s.filtered < ref - POUR_START_MIN_DROP) ? hits + 1 : 0;
+    if (hits >= 2) return s.t;
+  }
+  return 0;
+}
+
+TEST(SlowFallTest, ReplayReproducesTheLateTriggerOfTheDevice) {
+  EXPECT_EQ(slowPour2Trigger(false), 122718u);  // POURING in data.csv
+}
+
+TEST(SlowFallTest, SteadySlowPourIsSeenAbout10SecondsEarlier) {
+  const uint64_t late = slowPour2Trigger(false);
+  const uint64_t early = slowPour2Trigger(true);
+  ASSERT_NE(early, 0u);
+  EXPECT_GE(late - early, 8000u);
+  EXPECT_GT(early, 100000u);  // not before the pour began (the top is at ~96 s)
+}
+
+TEST(SlowFallTest, SteadyFallsOfTheTwoSlowDecreasesAreSeenToo) {
+  EXPECT_NE(slowFallAt(1), 0u);
+  EXPECT_NE(slowFallAt(2), 0u);
+}
+
+TEST(SlowFallTest, NothingBeforeThePourStartsInTheTrace) {
+  // 62-94 s of case 0 is flat / rising (thermal), no fall may be reported
+  SlowFall sf;
+  for (const FallSample& s : loadSlowFall(0)) {
+    if (s.t > 98000) break;
+    sf.push(s.filtered, s.t);
+    EXPECT_FALSE(sf.detected()) << s.t;
+  }
+}
+
+TEST(SlowFallTest, FridgeRampsAndNoiseAreNotAFall) {
+  // a thermal ramp down of 0.3 kg in 10 min (-0.0005 kg/s) with noise
+  SlowFall sf;
+  int seen = 0;
+  for (int i = 0; i < 600; i++) {
+    const float noise = 0.004f * ((i * 7919) % 11 - 5) / 5.0f;
+    sf.push(12.0f - 0.0005f * i + noise, 1000000 + i * 1000);
+    seen += sf.detected();
+  }
+  EXPECT_EQ(seen, 0);
+  // a quiet weight with noise
+  SlowFall quiet;
+  for (int i = 0; i < 300; i++) {
+    const float noise = 0.01f * ((i * 7919) % 11 - 5) / 5.0f;
+    quiet.push(12.0f + noise, 2000000 + i * 1000);
+    EXPECT_FALSE(quiet.detected());
+  }
+}
+
+TEST(SlowFallTest, RisingWeightIsNotAFall) {
+  SlowFall sf;
+  for (int i = 0; i < 60; i++) {
+    sf.push(12.0f + 0.003f * i, 1000000 + i * 1000);
+    EXPECT_FALSE(sf.detected());
+  }
+}
+
+TEST(SlowFallTest, ShortStepDownAndFlatIsNotAFall) {
+  // keg touched: -0.06 kg in 3 s, then flat. Not a straight line over 15 s.
+  SlowFall sf;
+  for (int i = 0; i < 40; i++) sf.push(12.0f, 1000000 + i * 1000);
+  for (int i = 0; i < 3; i++) sf.push(12.0f - 0.02f * (i + 1), 1040000 + i * 1000);
+  int seen = 0;
+  for (int i = 0; i < 40; i++) {
+    sf.push(11.94f, 1043000 + i * 1000);
+    seen += sf.detected();
+  }
+  EXPECT_EQ(seen, 0);
+}
+
+TEST(SlowFallTest, NeedsAFullWindowAndSmallFallsDoNotCount) {
+  SlowFall sf;
+  for (int i = 0; i < 9; i++) sf.push(12.0f - 0.01f * i, 1000000 + i * 1000);  // 8 s
+  EXPECT_FALSE(sf.detected());
+  SlowFall small;
+  for (int i = 0; i < 30; i++) small.push(12.0f - 0.0015f * i, 1000000 + i * 1000);  // -0.0015 kg/s
+  EXPECT_FALSE(small.detected());
+  SlowFall exact;
+  for (int i = 0; i < 30; i++) exact.push(12.0f - 0.004f * i, 1000000 + i * 1000);  // 0.06 kg in 15 s
+  EXPECT_TRUE(exact.detected());
 }

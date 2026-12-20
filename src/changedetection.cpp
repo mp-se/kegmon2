@@ -523,6 +523,7 @@ void ChangeDetection::resetDualFilterSlope(UnitIndex idx) {
 
   // Reset the sliding window and pour hit counter
   scale.slopeWin.clear();
+  scale.slowFall.clear();
   scale.pourHits = 0;
   scale.driftRef.clear();
   scale.startLevel.clear();
@@ -786,6 +787,7 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
   scale.lastWeight = currentWeight;
   scale.lastRawKg = result.raw;
   scale.slopeWin.push(currentWeight, timestampMs);
+  scale.slowFall.push(currentWeight, timestampMs);
 
   // Several scales disturbed at the same moment (they share one plate): log it
   // for every scale involved; pour starts are held off while it lasts.
@@ -1007,7 +1009,10 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         const bool belowBaseline = currentWeight < pourRef - POUR_START_MIN_DROP;
         const bool commonDisturbance = _disturbance.active(timestampMs);
         scale.pourHits =
-            (!commonDisturbance && isPourDetected(idx) && belowBaseline) ? scale.pourHits + 1 : 0;
+            (!commonDisturbance && (isPourDetected(idx) || scale.slowFall.detected()) &&
+             belowBaseline)
+                ? scale.pourHits + 1
+                : 0;
         if (scale.pourHits >= 2) {
           // Entering POURING state - slope indicates weight is dropping
           Log.notice(
