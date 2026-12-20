@@ -515,6 +515,7 @@ export var scaleData = {
       scale_offset: -12345,
       state: "stable",
       stable_weight: 18.5,
+      weight: 18.5,
       scale_raw: 38567890
     },
     {
@@ -524,6 +525,7 @@ export var scaleData = {
       scale_offset: -12100,
       state: "stable",
       stable_weight: 22.1,
+      weight: 22.1,
       scale_raw: 45234567
     },
     {

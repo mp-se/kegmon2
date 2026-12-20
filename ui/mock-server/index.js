@@ -153,6 +153,12 @@ app.post('/api/scale/tare', (req, res) => {
   res.send({ success: true, message: 'Tare operation initiated' })
 })
 
+app.post('/api/scale/zero', (req, res) => {
+  console.log('POST: /api/scale/zero', req.body)
+  res.type('application/json')
+  res.send({ success: true, message: 'Scale zero scheduled' })
+})
+
 app.post('/api/scale/factor', (req, res) => {
   console.log('POST: /api/scale/factor', req.body)
   res.type('application/json')

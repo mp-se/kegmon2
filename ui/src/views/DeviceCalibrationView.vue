@@ -60,7 +60,11 @@
         <p class="h3">Step 2 - Tare scale</p>
       </div>
       <div class="col-md-12">
-        <p>Remove any object from the scale and press the tare button to reset it to zero.</p>
+        <p>
+          Remove any object from the scale and press the tare button to reset it to zero. This
+          erases the calibration, so a new calibration weight is needed in the next step. To only
+          move the zero point of a calibrated scale, use the Zero button on the Scale test page.
+        </p>
       </div>
       <div class="row gy-2" v-if="state == 2">
         <div class="col-md-12">
@@ -148,6 +152,116 @@
           you want to change then use the back button.
         </p>
       </div>
+
+      <div class="row gy-2" v-if="state == 4">
+        <div class="col-md-12">
+          <button
+            @click="goVerify()"
+            type="button"
+            class="btn btn-secondary"
+            :disabled="global.disabled"
+          >
+            Next: verify the scale</button
+          >&nbsp;
+
+          <button
+            @click="back()"
+            type="button"
+            class="btn btn-secondary"
+            :disabled="global.disabled"
+          >
+            Back</button
+          >&nbsp;
+
+          <button
+            @click="begin()"
+            type="button"
+            class="btn btn-secondary"
+            :disabled="global.disabled"
+          >
+            Start over
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="row" v-if="state > 4">
+      <hr />
+      <div class="col-md-12">
+        <p class="h3">Step 5 - Verify the scale (optional)</p>
+        <p>
+          The weight in step 4 only checks the point the scale was calibrated at. Verify with a
+          second known weight and with the scale empty to see if the zero point and the scale factor
+          hold. The scale does not need to be in the Stable state.
+        </p>
+        <p v-if="verifyStep == 1">
+          <b>1/3</b> - Remove everything from the scale and press Measure. The scale should read
+          zero.
+        </p>
+        <p v-if="verifyStep == 2">
+          <b>2/3</b> - Place a different known weight on the scale, enter it below and press
+          Measure.
+        </p>
+        <p v-if="verifyStep == 3">
+          <b>3/3</b> - Remove the weight again and press Measure. The scale should be back at zero.
+        </p>
+      </div>
+
+      <div class="col-md-12" v-if="verifyStep == 2">
+        <BsInputNumber
+          v-model="verifyWeight"
+          width="5"
+          label="Verification weight"
+          min="0"
+          max="25"
+          step=".01"
+          :unit="config.weight_unit"
+          :disabled="global.disabled"
+        />
+      </div>
+
+      <div class="row gy-2" v-if="verifyStep < 4">
+        <div class="col-md-12">
+          <button
+            @click="measure()"
+            type="button"
+            class="btn btn-secondary"
+            :disabled="global.disabled"
+          >
+            Measure
+          </button>
+        </div>
+      </div>
+
+      <div class="col-md-12" v-if="verifyResults.length">
+        <table class="table table-sm">
+          <thead>
+            <tr>
+              <th>Check</th>
+              <th>Expected ({{ config.weight_unit }})</th>
+              <th>Measured ({{ config.weight_unit }})</th>
+              <th>Deviation</th>
+              <th>Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="r in verifyResults" :key="r.label">
+              <td>{{ r.label }}</td>
+              <td>{{ toDisplay(r.expectedKg).toFixed(3) }}</td>
+              <td>{{ toDisplay(r.measuredKg).toFixed(3) }}</td>
+              <td>
+                {{ toDisplay(r.deviationKg).toFixed(3) }} {{ config.weight_unit }}
+                <span v-if="r.deviationPct !== null">({{ r.deviationPct.toFixed(1) }} %)</span>
+              </td>
+              <td>
+                <span :class="statusClass(r.status)">{{ statusText(r.status) }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-if="verifyStep == 4">{{ verifySummary }}</p>
+      </div>
+
       <div class="row gy-2">
         <div class="col-md-12">
           <button
@@ -185,8 +299,9 @@
 </template>
 
 <script setup>
-import { onBeforeMount, ref } from 'vue'
-import { weightKgToLbs, weightLbsToKg } from '@/modules/utils'
+import { onBeforeMount, ref, computed } from 'vue'
+import { weightKgToLbs, weightLbsToKg, evaluateCheck } from '@/modules/utils'
+import { readSettledWeight } from '@/modules/scaleMeasure'
 import { global, config } from '@/modules/pinia'
 import {
   sharedHttpClient as http,
@@ -199,6 +314,11 @@ const POLL_TIMEOUT_MS = 30000
 const state = ref(1)
 const scale = ref(0)
 const weight = ref(0)
+// Verification after calibration: 0 = not started, 1 = empty scale, 2 = known
+// weight, 3 = empty again, 4 = done.
+const verifyStep = ref(0)
+const verifyWeight = ref(1)
+const verifyResults = ref([])
 const scaleStatus = ref({
   offset: 0,
   factor: 0,
@@ -219,8 +339,21 @@ function getClass() {
   return 'col-md-3 p-3 border bg-light'
 }
 
+function goVerify() {
+  global.clearMessages()
+  resetVerify()
+  verifyStep.value = 1
+  state.value = 5
+}
+
+function resetVerify() {
+  verifyStep.value = 0
+  verifyResults.value = []
+}
+
 function back() {
   global.clearMessages()
+  resetVerify()
   state.value = state.value - 1
 }
 
@@ -230,6 +363,7 @@ function resetScaleStatus() {
 
 function begin() {
   global.clearMessages()
+  resetVerify()
   resetScaleStatus()
   state.value = 1
 }
@@ -239,6 +373,37 @@ function step1() {
   resetScaleStatus() // don't show values left over from a previously selected scale
   state.value = 2
 }
+
+function toDisplay(kg) {
+  return config.isWeightKg ? kg : weightKgToLbs(kg)
+}
+
+function statusClass(status) {
+  if (status === 'ok') return 'badge text-bg-success'
+  if (status === 'warn') return 'badge text-bg-warning'
+  return 'badge text-bg-danger'
+}
+
+function statusText(status) {
+  if (status === 'ok') return 'OK'
+  if (status === 'warn') return 'Check'
+  return 'Fail'
+}
+
+const verifySummary = computed(() => {
+  const worst = verifyResults.value.some((r) => r.status === 'fail')
+    ? 'fail'
+    : verifyResults.value.some((r) => r.status === 'warn')
+      ? 'warn'
+      : 'ok'
+  if (worst === 'ok') return 'The scale reads correctly at zero and at the verification weight.'
+  if (worst === 'warn') return 'The scale is close but outside the tight limit. Repeat the check.'
+  return (
+    'The scale does not read correctly. A zero point that has moved needs a new tare and ' +
+    'calibration. A deviation that differs between the weights, or between putting the weight ' +
+    'on and taking it off, points to the load cell, wiring or mechanics.'
+  )
+})
 
 function saveScaleValues(json) {
   const scaleData = json.scales[scale.value]
@@ -260,44 +425,50 @@ function saveScaleValues(json) {
   }
 }
 
-async function step2() {
+// Schedules an operation on the selected scale and waits until the device is no
+// longer busy. Returns true when it completed.
+async function runScaleOperation(url, successMessage) {
   global.disabled = true
   global.clearMessages()
 
   try {
-    logDebug('DeviceCalibrationView.step2()', 'Sending tare request')
-    await http.postJson('api/scale/tare', { scale_index: scale.value })
+    logDebug('DeviceCalibrationView.runScaleOperation()', url)
+    await http.postJson(url, { scale_index: scale.value })
 
     // Poll until scale_busy is false
     const deadline = Date.now() + POLL_TIMEOUT_MS
     while (true) {
-      logDebug('DeviceCalibrationView.step2()', 'Checking scale status')
+      logDebug('DeviceCalibrationView.runScaleOperation()', 'Checking scale status')
       const json = await http.getJson('api/scale')
-      logInfo('DeviceCalibrationView.step2()', json)
+      logInfo('DeviceCalibrationView.runScaleOperation()', json)
 
       saveScaleValues(json)
 
       if (!json.scale_busy) {
-        global.messageSuccess = 'Scale tare completed'
-        state.value = 3
+        global.messageSuccess = successMessage
         global.disabled = false
-        break
+        return true
       }
 
       if (Date.now() > deadline) {
-        global.messageError = 'Timed out waiting for the scale to finish taring. Please try again.'
+        global.messageError = 'Timed out waiting for the scale to finish. Please try again.'
         global.disabled = false
-        break
+        return false
       }
 
       // wait 2s before next poll
       await new Promise((r) => setTimeout(r, 2000))
     }
   } catch (e) {
-    logError('DeviceCalibrationView.step2()', e)
+    logError('DeviceCalibrationView.runScaleOperation()', e)
     global.messageError = e.message || e
     global.disabled = false
+    return false
   }
+}
+
+async function step2() {
+  if (await runScaleOperation('api/scale/tare', 'Scale tare completed')) state.value = 3
 }
 
 async function step3() {
@@ -352,6 +523,43 @@ async function step3() {
     global.messageError = e.message || e
     global.disabled = false
   }
+}
+
+async function measure() {
+  global.clearMessages()
+
+  const step = verifyStep.value
+  let expectedKg = 0
+  let label = 'Empty scale'
+
+  if (step === 2) {
+    if (!(verifyWeight.value > 0)) {
+      global.messageError = 'You need to supply a weight larger than 0 (zero)'
+      return
+    }
+    expectedKg = config.isWeightLbs ? weightLbsToKg(verifyWeight.value) : verifyWeight.value
+    label = 'Known weight'
+  } else if (step === 3) {
+    label = 'Empty again'
+  }
+
+  global.disabled = true
+
+  try {
+    const measuredKg = await readSettledWeight(scale.value)
+    verifyResults.value.push({
+      label,
+      expectedKg,
+      measuredKg,
+      ...evaluateCheck(expectedKg, measuredKg)
+    })
+    verifyStep.value = step + 1
+  } catch (e) {
+    logError('DeviceCalibrationView.measure()', e)
+    global.messageError = e.message || e
+  }
+
+  global.disabled = false
 }
 
 onBeforeMount(() => {

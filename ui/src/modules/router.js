@@ -31,6 +31,7 @@ import DeviceSettingsView from '@/views/DeviceSettingsView.vue'
 import DeviceStatisticsView from '@/views/DeviceStatisticsView.vue'
 import DeviceHardwareView from '@/views/DeviceHardwareView.vue'
 import DeviceCalibrationView from '@/views/DeviceCalibrationView.vue'
+import DeviceScaleTestView from '@/views/DeviceScaleTestView.vue'
 import DeviceWifiView from '@/views/DeviceWifiView.vue'
 import DeviceEventView from '@/views/DeviceEventView.vue'
 import TapsSettingsView from '@/views/TapsSettingsView.vue'
@@ -70,6 +71,11 @@ const routes = [
     path: '/device/calibration',
     name: 'device-calibration',
     component: DeviceCalibrationView
+  },
+  {
+    path: '/device/scaletest',
+    name: 'device-scaletest',
+    component: DeviceScaleTestView
   },
   {
     path: '/device/statistics',
@@ -211,6 +217,10 @@ const items = ref([
         label: 'Calibration',
         badge: badge.deviceCalibrationBadge,
         path: '/device/calibration'
+      },
+      {
+        label: 'Scale test',
+        path: '/device/scaletest'
       },
       {
         label: 'Events',

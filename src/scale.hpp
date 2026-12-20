@@ -43,6 +43,7 @@ class Scale {
   class Schedule {
    public:
     std::atomic<bool> tare = false;
+    std::atomic<bool> zero = false;
     std::atomic<bool> findFactor = false;
     float factorWeight = 0.0;  // Protected by factorWeight atomic read/write
   };
@@ -76,6 +77,7 @@ class Scale {
   void operator=(const Scale&) = delete;
 
   void tare(UnitIndex idx);
+  void zero(UnitIndex idx);
   void findFactor(UnitIndex idx, float weight);
   void setupScale(UnitIndex idx, bool force, int pinData, int pinClock);
   void loopScale(UnitIndex idx);
@@ -92,13 +94,14 @@ class Scale {
   bool isReady(UnitIndex idx) const;
 
   void scheduleTare(UnitIndex idx) { _sched[idx].tare = true; }
+  void scheduleZero(UnitIndex idx) { _sched[idx].zero = true; }
   void scheduleFindFactor(UnitIndex idx, float weight) {
     _sched[idx].findFactor = true;
     _sched[idx].factorWeight = weight;
   }
   bool isScheduleRunning() const {
     for (int i = 0; i < MAX_SCALES; i++) {
-      if (_sched[i].findFactor || _sched[i].tare) {
+      if (_sched[i].findFactor || _sched[i].tare || _sched[i].zero) {
         return true;
       }
     }

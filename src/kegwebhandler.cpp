@@ -169,6 +169,11 @@ void KegWebHandler::setupWebHandlers() {
                 std::placeholders::_2));
   _server->addHandler(handler);
   handler = new AsyncCallbackJsonWebHandler(
+      "/api/scale/zero",
+      std::bind(&KegWebHandler::webScaleZero, this, std::placeholders::_1,
+                std::placeholders::_2));
+  _server->addHandler(handler);
+  handler = new AsyncCallbackJsonWebHandler(
       "/api/scale/factor",
       std::bind(&KegWebHandler::webScaleFactor, this, std::placeholders::_1,
                 std::placeholders::_2));
@@ -440,6 +445,11 @@ void KegWebHandler::webScale(AsyncWebServerRequest *request) {
       if (!isnan(myChangeDetection.getStableWeight(idx))) {
         scale[PARAM_STABLE_WEIGHT] = myChangeDetection.getStableWeight(idx);
       }
+      // Live filtered weight. stable_weight is frozen while the scale is empty
+      // or invalid, so the calibration check reads this one instead.
+      if (!isnan(myChangeDetection.getLastWeight(idx))) {
+        scale[PARAM_WEIGHT] = myChangeDetection.getLastWeight(idx);
+      }
       scale[PARAM_SCALE_RAW] = myScale.readLastRaw(idx);
     }
   }
@@ -469,6 +479,32 @@ void KegWebHandler::webScaleTare(AsyncWebServerRequest *request,
   JsonObject obj2 = response->getRoot().as<JsonObject>();
   obj2[PARAM_SUCCESS] = true;
   obj2[PARAM_MESSAGE] = "Scale tare schedule";
+  response->setLength();
+  request->send(response);
+}
+
+// New zero point, the calibration factor is kept
+void KegWebHandler::webScaleZero(AsyncWebServerRequest *request,
+                                 JsonVariant &json) {
+  if (!isAuthenticated(request)) {
+    return;
+  }
+
+  JsonObject obj = json.as<JsonObject>();
+  int i = obj[PARAM_SCALE].as<int>();
+
+  if (i < 0 || i >= MAX_SCALES) {
+    request->send(400);
+    return;
+  }
+
+  Log.notice(F("WEB : webServer callback /api/scale/zero [%d]." CR), i);
+  myScale.scheduleZero((UnitIndex)i);
+
+  AsyncJsonResponse *response = new AsyncJsonResponse(false);
+  JsonObject obj2 = response->getRoot().as<JsonObject>();
+  obj2[PARAM_SUCCESS] = true;
+  obj2[PARAM_MESSAGE] = "Scale zero scheduled";
   response->setLength();
   request->send(response);
 }

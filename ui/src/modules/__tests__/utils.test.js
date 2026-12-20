@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { weightKgToLbs, weightLbsToKg, volumeCLtoUSOZ, volumeCLtoUKOZ } from '../utils'
+import {
+  weightKgToLbs,
+  weightLbsToKg,
+  volumeCLtoUSOZ,
+  volumeCLtoUKOZ,
+  settledMean,
+  evaluateCheck,
+  canZero
+} from '../utils'
 
 describe('utils', () => {
   // --- weightKgToLbs ---
@@ -56,5 +64,51 @@ describe('utils', () => {
 
   it('volumeCLtoUKOZ result is larger than US oz for same volume', () => {
     expect(volumeCLtoUKOZ(100)).toBeGreaterThan(volumeCLtoUSOZ(100))
+  })
+
+  // --- settledMean ---
+  it('settledMean needs enough samples', () => {
+    expect(settledMean([1, 1, 1])).toBeNull()
+  })
+
+  it('settledMean returns the mean of a flat window', () => {
+    expect(settledMean([1, 1, 1, 1, 1, 1, 1, 1.005])).toBeCloseTo(1.000625, 5)
+  })
+
+  it('settledMean rejects a moving window and only looks at the latest samples', () => {
+    expect(settledMean([0, 0.2, 0.5, 0.8, 1, 1, 1, 1])).toBeNull()
+    expect(settledMean([0, 0, 1, 1, 1, 1, 1, 1, 1, 1])).toBeCloseTo(1, 5)
+  })
+
+  // --- evaluateCheck ---
+  it('evaluateCheck judges a known weight in percent', () => {
+    expect(evaluateCheck(1, 1.005).status).toBe('ok')
+    expect(evaluateCheck(6.1, 6.1 * 1.02).status).toBe('warn')
+    const bad = evaluateCheck(1, 0.63)
+    expect(bad.status).toBe('fail')
+    expect(bad.deviationPct).toBeCloseTo(-37, 5)
+    expect(bad.deviationKg).toBeCloseTo(-0.37, 5)
+  })
+
+  it('evaluateCheck uses a floor for small weights', () => {
+    expect(evaluateCheck(0.5, 0.509).status).toBe('ok')
+    expect(evaluateCheck(0.5, 0.52).status).toBe('warn')
+    expect(evaluateCheck(0.5, 0.55).status).toBe('fail')
+  })
+
+  it('evaluateCheck judges an empty scale in kg', () => {
+    expect(evaluateCheck(0, 0.01).status).toBe('ok')
+    expect(evaluateCheck(0, -0.04).status).toBe('warn')
+    const bad = evaluateCheck(0, -0.4)
+    expect(bad.status).toBe('fail')
+    expect(bad.deviationPct).toBeNull()
+  })
+
+  // --- canZero ---
+  it('canZero only allows a scale close to empty', () => {
+    expect(canZero(-0.4)).toBe(true)
+    expect(canZero(0.9)).toBe(true)
+    expect(canZero(6.1)).toBe(false)
+    expect(canZero(undefined)).toBe(false)
   })
 })

@@ -50,6 +50,7 @@ class KegWebHandler : public BaseWebServer {
   void webFeature(AsyncWebServerRequest *request);
   void webScale(AsyncWebServerRequest *request);
   void webScaleTare(AsyncWebServerRequest *request, JsonVariant &json);
+  void webScaleZero(AsyncWebServerRequest *request, JsonVariant &json);
   void webScaleFactor(AsyncWebServerRequest *request, JsonVariant &json);
   void webHardwareScan(AsyncWebServerRequest *request);
   void webHardwareScanStatus(AsyncWebServerRequest *request);
