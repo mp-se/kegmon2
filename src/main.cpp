@@ -600,6 +600,21 @@ void dumpDataToInfluxDB() {
       uint8_t signalQuality = myChangeDetection.getSignalQuality((UnitIndex)i);
       float avgSlope = myChangeDetection.getAverageSlope((UnitIndex)i);
 
+      float liveWeight = myChangeDetection.getLastWeight((UnitIndex)i);
+      float driftRef = myChangeDetection.getDriftReference((UnitIndex)i);
+      if (!isnan(liveWeight)) {
+        snprintf(&buf[0], sizeof(buf), "weight%i=%f,", i + 1, liveWeight);
+        s = s + &buf[0];
+      }
+      if (!isnan(driftRef)) {
+        snprintf(&buf[0], sizeof(buf), "drift_ref%i=%f,", i + 1, driftRef);
+        s = s + &buf[0];
+      }
+      // Calibration, so a recalibration or zero shows up in the history
+      snprintf(&buf[0], sizeof(buf), "scale_offset%i=%di,scale_factor%i=%f,",
+               i + 1, (int)myConfig.getScaleOffset((UnitIndex)i), i + 1,
+               myConfig.getScaleFactor((UnitIndex)i));
+      s = s + &buf[0];
       snprintf(&buf[0], sizeof(buf), "state%i=\"%s\",", i + 1,
                myChangeDetection.getStateString((UnitIndex)i));
       s = s + &buf[0];

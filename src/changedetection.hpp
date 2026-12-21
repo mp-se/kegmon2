@@ -352,6 +352,11 @@ class ChangeDetection {
   const char* getStateString(UnitIndex idx) const;
   float getConfidence(UnitIndex idx) const;
   float getAverageSlope(UnitIndex idx) const;
+  // Drift reference while Stable, NAN otherwise
+  float getDriftReference(UnitIndex idx) const {
+    const DriftReference& d = _scales[static_cast<int>(idx)].driftRef;
+    return d.isValid() ? d.value() : NAN;
+  }
   float getLastWeight(UnitIndex idx) const {
     return _scales[static_cast<int>(idx)].lastWeight;
   }

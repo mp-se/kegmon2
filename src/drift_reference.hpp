@@ -38,6 +38,7 @@ class DriftReference {
   }
 
   float value() const { return _ref; }
+  bool isValid() const { return _valid; }
 
  private:
   float _ref = 0.0f;

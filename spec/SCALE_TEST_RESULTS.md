@@ -8,6 +8,14 @@ Each run is kept here so runs at different HX711 sample rates can be compared.
 | 1 | 10 SPS | 2026-12-21 | Done, below |
 | 2 | 80 SPS | 2026-12-21 | Done, below |
 
+## Setup
+
+The runs were made on a PCB rev 1.2 (PCBWay board) with another scale base
+than the ones on tap2.local, one the user built earlier. The electronics are the
+new generation, but the load cell and mechanics are a different base from
+tap 1-3, so the comparison with the 1 036 g test on tap2.local is a comparison
+of bases and does not isolate the PCB.
+
 ## Method
 
 - Scale calibrated with 6.13 kg in steps 1-3 of the wizard, then step 5.
@@ -70,7 +78,7 @@ Zero: +5 g before the sweep, -41 g after it, a shift of -46 g.
 
 - **The scale reads low by a roughly constant 25-100 g**, 57 g at the
   calibration weight itself (6.073 kg for 6.13 kg). In an earlier wizard run on
-  the same kind of board step 4 showed 6.129 kg right after calibration. If this
+  the same base step 4 showed 6.129 kg right after calibration. If this
   sweep followed such a calibration, the reading at 6.13 kg moved by about -57 g
   (-0.9 %) between calibration and the sweep. That is not confirmed, because the
   time between calibration and sweep was not recorded.
@@ -106,13 +114,13 @@ At 10 SPS the points lie within about 0.2 % of full scale of a straight line, wi
 a gain error of about -0.5 %, but the zero point drifts by tens of grams during a
 run and up and down passes differ by up to 35 g. The scatter is the size of the
 drift and not a curve, so it says little about the shape of the response. Whether
-the 10 SPS setting or the board causes the drift is not known; test 2 at 80 SPS
-on the same board and scale shows that.
+the 10 SPS setting or the base causes the drift is not known; test 2 at 80 SPS
+on the same base shows that.
 
 ## Test 2 - 80 SPS (2026-12-21, finished 16:02)
 
 Scale 1, HX711 at 80 SPS, calibration factor -21738.76, offset 57975 (read from
-the device by Copy results). Not recorded: board, temperature, firmware build,
+the device by Copy results). Not recorded: temperature, firmware build,
 how long the sweep took or how long after calibration it was run.
 
 | # | Load | Expected kg | Measured kg | Deviation g | From line g (UI) | Result |
