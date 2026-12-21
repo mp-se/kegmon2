@@ -1,5 +1,6 @@
 import { shallowMount } from '@vue/test-utils'
 import DeviceCalibrationView from '@/views/DeviceCalibrationView.vue'
+import LinearitySweep from '@/components/LinearitySweep.vue'
 import { global, config } from '@/modules/pinia'
 import { sharedHttpClient as http } from '@mp-se/espframework-ui-components'
 
@@ -234,140 +235,49 @@ describe('DeviceCalibrationView', () => {
     vi.restoreAllMocks()
   })
 
-  describe('verification', () => {
-    const live = (w) => ({ scale_busy: false, scales: [{ weight: w }] })
-
-    afterEach(() => {
-      vi.useRealTimers()
-      vi.restoreAllMocks()
-    })
-
-    it('measures empty, known weight and empty again', async () => {
-      vi.useFakeTimers()
+  describe('step 5', () => {
+    it('goVerify opens step 5 with the sweep for the selected scale', async () => {
       const wrapper = shallowMount(DeviceCalibrationView)
-      wrapper.vm.scale = 0
-      wrapper.vm.verifyStep = 1
-      wrapper.vm.verifyWeight = 1
-
-      const spy = vi.spyOn(http, 'getJson')
-
-      spy.mockResolvedValue(live(0.004))
-      let p = wrapper.vm.measure()
-      await vi.advanceTimersByTimeAsync(10000)
-      await p
-      expect(wrapper.vm.verifyStep).toBe(2)
-      expect(wrapper.vm.verifyResults[0].status).toBe('ok')
-
-      spy.mockResolvedValue(live(0.63))
-      p = wrapper.vm.measure()
-      await vi.advanceTimersByTimeAsync(10000)
-      await p
-      expect(wrapper.vm.verifyStep).toBe(3)
-      expect(wrapper.vm.verifyResults[1].expectedKg).toBe(1)
-      expect(wrapper.vm.verifyResults[1].status).toBe('fail')
-      expect(wrapper.vm.verifyResults[1].deviationPct).toBeCloseTo(-37, 5)
-
-      spy.mockResolvedValue(live(-0.4))
-      p = wrapper.vm.measure()
-      await vi.advanceTimersByTimeAsync(10000)
-      await p
-      expect(wrapper.vm.verifyStep).toBe(4)
-      expect(wrapper.vm.verifyResults[2].status).toBe('fail')
-      expect(wrapper.vm.verifySummary).toMatch(/does not read correctly/)
-      expect(global.disabled).toBe(false)
-    })
-
-    it('waits until the weight has settled', async () => {
-      vi.useFakeTimers()
-      const wrapper = shallowMount(DeviceCalibrationView)
-      wrapper.vm.scale = 0
-      wrapper.vm.verifyStep = 3
-
-      const rising = [0.5, 0.3, 0.2, 0.1, 0.05]
-      const spy = vi.spyOn(http, 'getJson')
-      rising.forEach((w) => spy.mockResolvedValueOnce(live(w)))
-      spy.mockResolvedValue(live(0))
-
-      const p = wrapper.vm.measure()
-      await vi.advanceTimersByTimeAsync(20000)
-      await p
-      expect(wrapper.vm.verifyResults[0].measuredKg).toBeCloseTo(0, 5)
-      expect(spy.mock.calls.length).toBeGreaterThan(8)
-    })
-
-    it('reports a firmware without live weight', async () => {
-      const wrapper = shallowMount(DeviceCalibrationView)
-      wrapper.vm.scale = 0
-      wrapper.vm.verifyStep = 1
-      vi.spyOn(http, 'getJson').mockResolvedValue({ scale_busy: false, scales: [{}] })
-
-      await wrapper.vm.measure()
-
-      expect(global.messageError).toMatch(/live weight/)
-      expect(wrapper.vm.verifyStep).toBe(1)
-      expect(global.disabled).toBe(false)
-    })
-
-    it('gives up when the weight never settles', async () => {
-      vi.useFakeTimers()
-      const wrapper = shallowMount(DeviceCalibrationView)
-      wrapper.vm.scale = 0
-      wrapper.vm.verifyStep = 1
-      let n = 0
-      vi.spyOn(http, 'getJson').mockImplementation(async () => live(n++ * 0.1))
-
-      const p = wrapper.vm.measure()
-      await vi.advanceTimersByTimeAsync(70000)
-      await p
-
-      expect(global.messageError).toMatch(/did not settle/)
-      expect(wrapper.vm.verifyStep).toBe(1)
-    })
-
-    it('rejects a zero verification weight and converts pounds', async () => {
-      const wrapper = shallowMount(DeviceCalibrationView)
-      wrapper.vm.verifyStep = 2
-      wrapper.vm.verifyWeight = 0
-      await wrapper.vm.measure()
-      expect(global.messageError).toMatch(/larger than 0/)
-
-      config.isWeightKg = false
-      config.isWeightLbs = true
-      expect(wrapper.vm.toDisplay(1)).toBeCloseTo(2.2046, 3)
-    })
-
-    it('goVerify opens step 5 at the first measurement', async () => {
-      const wrapper = shallowMount(DeviceCalibrationView)
+      wrapper.vm.scale = 2
+      wrapper.vm.weight = 6.13
       wrapper.vm.state = 4
       await wrapper.vm.$nextTick()
+
       const next = wrapper.findAll('button[type="button"]').find((b) => b.text().includes('Next'))
       await next.trigger('click')
 
       expect(wrapper.vm.state).toBe(5)
-      expect(wrapper.vm.verifyStep).toBe(1)
       expect(wrapper.text()).toMatch(/Step 5/)
+      const sweep = wrapper.findComponent(LinearitySweep)
+      expect(sweep.exists()).toBe(true)
+      expect(sweep.props('scale')).toBe(2)
+      expect(sweep.props('initialWeights')).toEqual([6.13])
       // step 4 buttons are gone, step 5 has its own Back
       expect(
         wrapper.findAll('button[type="button"]').filter((b) => b.text() === 'Back')
       ).toHaveLength(1)
 
       wrapper.vm.back()
+      await wrapper.vm.$nextTick()
       expect(wrapper.vm.state).toBe(4)
-      expect(wrapper.vm.verifyStep).toBe(0)
+      expect(wrapper.findComponent(LinearitySweep).exists()).toBe(false)
     })
 
-    it('back and begin reset the verification', () => {
+    it('locks Back and Start over while the sweep measures', async () => {
       const wrapper = shallowMount(DeviceCalibrationView)
-      wrapper.vm.state = 4
-      wrapper.vm.verifyStep = 3
-      wrapper.vm.verifyResults = [{ label: 'x' }]
-      wrapper.vm.back()
-      expect(wrapper.vm.verifyStep).toBe(0)
-      expect(wrapper.vm.verifyResults).toEqual([])
+      wrapper.vm.state = 5
+      await wrapper.vm.$nextTick()
 
-      wrapper.vm.verifyStep = 2
-      wrapper.vm.begin()
-      expect(wrapper.vm.verifyStep).toBe(0)
+      wrapper.findComponent(LinearitySweep).vm.$emit('update:busy', true)
+      await wrapper.vm.$nextTick()
+      const buttons = wrapper.findAll('button[type="button"]')
+      expect(buttons.every((b) => b.attributes('disabled') !== undefined)).toBe(true)
+
+      wrapper.findComponent(LinearitySweep).vm.$emit('update:busy', false)
+      await wrapper.vm.$nextTick()
+      expect(
+        wrapper.findAll('button[type="button"]').some((b) => b.attributes('disabled') !== undefined)
+      ).toBe(false)
     })
   })
 })

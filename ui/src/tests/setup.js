@@ -366,6 +366,7 @@ vi.mock('chart.js', () => {
     PointElement: {},
     LineElement: {},
     LineController: {},
+    ScatterController: {},
     Title: {},
     Tooltip: {},
     Legend: {}

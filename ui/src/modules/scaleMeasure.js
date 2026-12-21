@@ -23,14 +23,21 @@
 import { sharedHttpClient as http } from '@mp-se/espframework-ui-components'
 import { settledMean } from '@/modules/utils'
 
-const MEASURE_TIMEOUT_MS = 60000
+// At 10 SPS a scale is only read every 1-3 s when several are connected, and the
+// filter needs time after the load changes, so give it room.
+const MEASURE_TIMEOUT_MS = 120000
 const MEASURE_INTERVAL_MS = 1000
 
 // Reads the live filtered weight (kg) of one scale until it has stayed within a
 // narrow band, so it also works when the scale is empty (the state machine is
 // then not Stable). Throws if the weight does not settle or is not reported.
+//
+// The device only updates the weight when a scale has been read, which at 10 SPS
+// is slower than we poll. A value identical to the previous one is the same
+// reading again, not a new one, so it is not counted towards "settled".
 export async function readSettledWeight(scaleIndex) {
   const samples = []
+  let last
   const deadline = Date.now() + MEASURE_TIMEOUT_MS
   while (true) {
     const json = await http.getJson('api/scale')
@@ -42,7 +49,10 @@ export async function readSettledWeight(scaleIndex) {
       )
     }
 
-    samples.push(w)
+    if (w !== last) {
+      samples.push(w)
+      last = w
+    }
     const mean = settledMean(samples)
     if (mean !== null) return mean
 

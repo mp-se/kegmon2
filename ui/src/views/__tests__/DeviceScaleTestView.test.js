@@ -87,7 +87,12 @@ describe('DeviceScaleTestView', () => {
 
   it('measure adds a result per measurement', async () => {
     vi.useFakeTimers()
-    const spy = vi.spyOn(http, 'getJson').mockResolvedValue(scalesJson(1.004, 0))
+    // every reading differs a little, as a new reading from the device does
+    let reading = 1.004
+    let n = 0
+    vi.spyOn(http, 'getJson').mockImplementation(async () =>
+      scalesJson(reading + (n++ % 7) * 1e-5, 0)
+    )
     const wrapper = shallowMount(DeviceScaleTestView)
     await vi.advanceTimersByTimeAsync(0)
     wrapper.vm.testScale = 0
@@ -100,7 +105,7 @@ describe('DeviceScaleTestView', () => {
     expect(wrapper.vm.results[0].status).toBe('ok')
     expect(wrapper.vm.results[0].scale).toBe(0)
 
-    spy.mockResolvedValue(scalesJson(0.63, 0))
+    reading = 0.63
     p = wrapper.vm.measure()
     await vi.advanceTimersByTimeAsync(10000)
     await p
@@ -134,7 +139,7 @@ describe('DeviceScaleTestView', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     const p = wrapper.vm.measure()
-    await vi.advanceTimersByTimeAsync(70000)
+    await vi.advanceTimersByTimeAsync(130000)
     await p
 
     expect(global.messageError).toMatch(/did not settle/)
