@@ -970,3 +970,121 @@ TEST(SlowFallTest, NeedsAFullWindowAndSmallFallsDoNotCount) {
   for (int i = 0; i < 30; i++) exact.push(12.0f - 0.004f * i, 1000000 + i * 1000);  // 0.06 kg in 15 s
   EXPECT_TRUE(exact.detected());
 }
+
+// --- 40 cl pour on tap 2 that was swallowed by Settling, 2026-12-21 19:35 UTC ---
+// Pouring started a jolt that hit all three scales and went on for ~28 s (raw of
+// tap 2 swinging +-0.5 kg, the other two scales jumping with it). The common
+// disturbance guard therefore held off the pour start for ~29 s. Meanwhile the
+// weight of tap 2 fell 0.1 kg below the stable level (18.3245) and the Stable
+// state's "slow decrease" rule (3 readings below stable - 0.1 kg) sent it to
+// Settling with no pour logged; the new stable level 17.9253 was adopted
+// silently, 0.399 kg (40 cl) lower.
+// Data: test/data/disturbed_pour_replay.csv (device trace, all scales, 0-based) and
+// test/data/disturbed_pour_device_timeline.csv (what the device reported meanwhile,
+// from InfluxDB: Stable -> Settling at 19:35:43.9 -> Stable at 19:36:19).
+
+static std::vector<Sample> loadDisturbedPour() {
+  std::vector<Sample> out;
+  std::ifstream f(std::string(TEST_DATA_DIR) + "/disturbed_pour_replay.csv");
+  std::string line;
+  std::getline(f, line);  // header
+  while (std::getline(f, line)) {
+    std::stringstream ss(line);
+    std::string a, b, c, d;
+    std::getline(ss, a, ','); std::getline(ss, b, ',');
+    std::getline(ss, c, ','); std::getline(ss, d, ',');
+    out.push_back({std::stoi(a), std::stoull(b), std::stof(c), std::stof(d)});
+  }
+  return out;
+}
+
+struct StableOutcome {
+  uint64_t pourAt = 0;      // POURING triggered (0 = never)
+  uint64_t settlingAt = 0;  // sent to Settling by the slow decrease rule (0 = never)
+  float startLevel = 0;     // level the pour is measured from
+};
+
+// The Stable state of ChangeDetection for one scale (pour trigger and the slow
+// decrease rule), fed with the recorded readings of all scales. Stops at the
+// first outcome. gateSlowDecrease: the slow decrease rule does not count while a
+// common disturbance holds off pour starts.
+static StableOutcome replayStable(int scale, float stable, float driftSeed, bool useGuard,
+                                  bool gateSlowDecrease) {
+  StableOutcome o;
+  DisturbanceGuard g;
+  SlopeWindow w;
+  SlowFall sf;
+  DriftReference drift;
+  PourStartLevel psl;
+  int hits = 0, steep = 0;
+  for (const Sample& s : loadDisturbedPour()) {
+    g.update(s.scale, s.raw, s.filtered, s.t);
+    if (s.scale != scale) continue;
+    const float ref = drift.update(driftSeed, s.filtered, static_cast<uint32_t>(s.t));
+    w.push(s.filtered, s.t);
+    sf.push(s.filtered, s.t);
+    psl.push(s.filtered, PourStartLevel::isCalm(s.raw, s.filtered), s.t);
+    float sl;
+    const bool pourLike = w.slope(sl) && sl < POUR_SLOPE_THRESHOLD && sl >= MIN_POUR_SLOPE && sl <= MAX_POUR_SLOPE;
+    const bool held = useGuard && g.active(s.t);
+    const bool below = s.filtered < ref - POUR_START_MIN_DROP;
+    hits = (!held && (pourLike || sf.detected()) && below) ? hits + 1 : 0;
+    if (hits >= 2) {
+      o.pourAt = s.t;
+      o.startLevel = psl.level(ref);
+      return o;
+    }
+    if (s.filtered <= stable - 0.1f) {
+      steep = (gateSlowDecrease && held) ? 0 : steep + 1;
+      if (steep >= 3) {
+        o.settlingAt = s.t;
+        return o;
+      }
+    } else {
+      steep = 0;
+    }
+  }
+  return o;
+}
+
+static const float DP_STABLE = 18.3245f;  // stable weight of tap 2 before the pour
+static const float DP_SEED = 18.2894f;    // drift reference of tap 2 before the event (InfluxDB)
+static const float DP_FINAL = 17.9253f;   // stable weight after the pour
+
+TEST(DisturbedPourTest, ReplayReproducesWhatTheDeviceDid) {
+  // Slow decrease rule, no gate: Settling at 19:35:43.9 = trace uptime ~5182 s
+  const StableOutcome o = replayStable(1, DP_STABLE, DP_SEED, true, false);
+  EXPECT_EQ(o.pourAt, 0u);
+  EXPECT_NE(o.settlingAt, 0u);
+  EXPECT_NEAR(static_cast<double>(o.settlingAt), 5181535.0, 1500.0);
+}
+
+TEST(DisturbedPourTest, PourIsDetectedWhenTheSlowDecreaseRuleWaitsForTheHoldOff) {
+  const StableOutcome o = replayStable(1, DP_STABLE, DP_SEED, true, true);
+  EXPECT_EQ(o.settlingAt, 0u);
+  ASSERT_NE(o.pourAt, 0u);
+  EXPECT_GT(o.pourAt, 5192000u);          // after the hold-off ended (~5192.3 s)
+  EXPECT_LT(o.pourAt, 5200000u);          // while the weight is still falling
+  // Pour measured from the level before it: 40 cl poured, 0.399 kg lost
+  EXPECT_NEAR(o.startLevel, 18.30f, 0.03f);
+  EXPECT_NEAR(o.startLevel - DP_FINAL, 0.38f, 0.04f);
+}
+
+TEST(DisturbedPourTest, WithoutTheGuardTap2IsSeenEarlierAndTheNeighboursStayQuiet) {
+  // In this event the neighbours would not start a pour even without the guard,
+  // so it is the guard's hold-off (29 s here) that delays tap 2, not a needed
+  // protection. The guard is still needed for 2026-12-19, where taps 1 and 2 were
+  // logged as false pours (FalsePoursOnTap1And2AreHeldOff... above).
+  const StableOutcome t2 = replayStable(1, DP_STABLE, DP_SEED, false, false);
+  ASSERT_NE(t2.pourAt, 0u);
+  EXPECT_LT(t2.pourAt, 5180000u);  // ~14 s after the jolt, 12 s earlier than with the guard
+  EXPECT_NEAR(t2.startLevel, 18.30f, 0.03f);
+  EXPECT_EQ(replayStable(0, 9.1912f, 9.19f, false, false).pourAt, 0u);
+  EXPECT_EQ(replayStable(2, 6.8990f, 6.90f, false, false).pourAt, 0u);
+}
+
+TEST(DisturbedPourTest, NeighbouringTapsDoNotStartAPour) {
+  // Tap 1 (9.19 kg) and tap 3 (6.90 kg) are only shaken, they must not pour
+  EXPECT_EQ(replayStable(0, 9.1912f, 9.19f, true, true).pourAt, 0u);
+  EXPECT_EQ(replayStable(2, 6.8990f, 6.90f, true, true).pourAt, 0u);
+}

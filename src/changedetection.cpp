@@ -1043,7 +1043,12 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         } else if (currentWeight <= scale.stableWeight - _levelDecreaseThreshold) {
           // Weight decrease detected but too slow for slope trigger
           // Require 3 consecutive readings to confirm (prevents sensor spikes)
-          scale.steepSlopeReadings++;
+          // Not while a common disturbance holds off pour starts: a pour that
+          // starts with a jolt on all scales is held off for as long as the jolt
+          // lasts (29 s on 2026-12-21), the weight falls 0.1 kg in the meantime
+          // and Settling would swallow the pour. Wait, the pour trigger decides
+          // when the hold-off ends.
+          scale.steepSlopeReadings = commonDisturbance ? 0 : scale.steepSlopeReadings + 1;
           if (scale.steepSlopeReadings >= 3) {
             Log.notice(
                 F("CD  : STABLE - slow weight decrease CONFIRMED (-%F kg, %d readings), entering SETTLING" CR),
