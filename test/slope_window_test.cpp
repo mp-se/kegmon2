@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <map>
@@ -1087,4 +1088,114 @@ TEST(DisturbedPourTest, NeighbouringTapsDoNotStartAPour) {
   // Tap 1 (9.19 kg) and tap 3 (6.90 kg) are only shaken, they must not pour
   EXPECT_EQ(replayStable(0, 9.1912f, 9.19f, true, true).pourAt, 0u);
   EXPECT_EQ(replayStable(2, 6.8990f, 6.90f, true, true).pourAt, 0u);
+}
+
+// --- Keg-to-keg transfer from tap 2, 2026-12-23 11:47-12:09 UTC ---
+// About 3 kg moved from tap 2 to a small keg (user's estimate 3.5 L). The CO2 ran
+// out near the end, the pressure dropped and the cartridge was changed. The
+// couplings were hard to get loose; the coupling is pressed onto the keg, which
+// adds load for a moment (raw +0.2..+17 kg) and shakes all scales. The flow then came in bursts because the pressure in the
+// receiving vessel was released by hand. Not a normal pour: a worst case of
+// jolts, stops and restarts. The device (build 7120233) registered, on tap 2:
+//   POUR_COMPLETED 2.320 L (split into six 0.387 L events), 0.164, 0.112,
+//   0.430 (two events), 0.312 = 3.338 L in total,
+// and on tap 3 three pours of 0.74 L in total (its weight really fell 0.73 kg
+// while tap 1 gained 0.7 kg; the cause is not known, probably the rack or hoses). From the trace tap 2 lost ~3.0 kg: the registered volume is ~0.3 L too
+// much because the big pour was measured from 18.136 kg while the weight had sat
+// at 17.90 kg before it: after the first jolt (11:54:14) the reading stayed
+// ~0.16 kg too high for 25+ s with raw and filtered agreeing, so PourStartLevel
+// took it for the real level (see StartLevelTakesTheLiftedReading below).
+// Data: test/data/co2_transfer_replay.csv (device trace, scale 0-based, gaps of up
+// to 80 s where no event trace was running) and test/data/co2_transfer_events.csv
+// (event log rows of the period; column 3 scale, 4 type, 14 pour volume in L).
+
+static std::vector<Sample> loadSamples(const char* file) {
+  std::vector<Sample> out;
+  std::ifstream f(std::string(TEST_DATA_DIR) + "/" + file);
+  std::string line;
+  std::getline(f, line);  // header
+  while (std::getline(f, line)) {
+    std::stringstream ss(line);
+    std::string a, b, c, d;
+    std::getline(ss, a, ','); std::getline(ss, b, ',');
+    std::getline(ss, c, ','); std::getline(ss, d, ',');
+    out.push_back({std::stoi(a), std::stoull(b), std::stof(c), std::stof(d)});
+  }
+  return out;
+}
+
+static float medianFiltered(const std::vector<Sample>& v, int scale, uint64_t from, uint64_t to) {
+  std::vector<float> w;
+  for (const Sample& s : v) if (s.scale == scale && s.t >= from && s.t <= to) w.push_back(s.filtered);
+  if (w.empty()) return NAN;
+  std::sort(w.begin(), w.end());
+  return w[w.size() / 2];
+}
+
+static double registeredPourLitres(int scale) {
+  std::ifstream f(std::string(TEST_DATA_DIR) + "/co2_transfer_events.csv");
+  std::string line;
+  double sum = 0;
+  while (std::getline(f, line)) {
+    std::vector<std::string> c;
+    std::stringstream ss(line);
+    std::string x;
+    while (std::getline(ss, x, ',')) c.push_back(x);
+    if (c.size() > 13 && c[3] == "POUR_COMPLETED" && std::stoi(c[2]) == scale) sum += std::stod(c[13]);
+  }
+  return sum;
+}
+
+TEST(Co2TransferTest, Tap2LostAbout3KgAccordingToTheScale) {
+  const std::vector<Sample> v = loadSamples("co2_transfer_replay.csv");
+  const float before = medianFiltered(v, 1, 2317000, 2345000);  // quiet, before the jolts
+  const float after = medianFiltered(v, 1, 3320000, 3345000);   // after the last pour
+  EXPECT_NEAR(before, 17.90f, 0.03f);
+  EXPECT_NEAR(after, 14.89f, 0.03f);
+  EXPECT_NEAR(before - after, 3.01f, 0.06f);
+}
+
+TEST(Co2TransferTest, EventLogTotalsOfTheDeviceBuild7120233) {
+  EXPECT_NEAR(registeredPourLitres(2), 3.338, 0.001);
+  EXPECT_NEAR(registeredPourLitres(3), 0.737, 0.001);
+}
+
+// KNOWN DEVIATION: the registered volume is more than the weight lost. When the
+// pour start level is taken from the quiet weight (17.90 instead of 18.136 kg)
+// this should be within 0.1 L: change the bounds to 0.0..0.1 then.
+TEST(Co2TransferTest, RegisteredVolumeIsAbout03LitresMoreThanTheWeightLost) {
+  const std::vector<Sample> v = loadSamples("co2_transfer_replay.csv");
+  const double lost = medianFiltered(v, 1, 2317000, 2345000) - medianFiltered(v, 1, 3320000, 3345000);
+  const double over = registeredPourLitres(2) - lost;
+  EXPECT_GT(over, 0.2);
+  EXPECT_LT(over, 0.4);
+}
+
+TEST(Co2TransferTest, AllThreeScalesAreShakenManyTimes) {
+  DisturbanceGuard g;
+  int starts = 0;
+  float maxRawSwing = 0;
+  float prev[3] = {NAN, NAN, NAN};
+  for (const Sample& s : loadSamples("co2_transfer_replay.csv")) {
+    if (g.update(s.scale, s.raw, s.filtered, s.t)) starts++;
+    if (!std::isnan(prev[s.scale])) maxRawSwing = std::max(maxRawSwing, fabsf(s.raw - prev[s.scale]));
+    prev[s.scale] = s.raw;
+  }
+  printf("common disturbance starts: %d, largest raw step %f\n", starts, maxRawSwing);
+  EXPECT_GE(starts, 5);
+  EXPECT_GT(maxRawSwing, 2.0f);
+}
+
+// KNOWN LIMIT: PourStartLevel keeps only calm readings and walks back from the
+// trigger (2471201 ms) to the top of the fall. The lifted weight after the jolt
+// is calm (raw ~ filtered), so the start level is 18.13 kg, not the 17.90 kg of
+// before. The same rule is right when the weight really rose (tap 1, 2026-12-20,
+// slow_pour_replay), so it cannot simply be capped near the stable level.
+TEST(Co2TransferTest, StartLevelTakesTheLiftedReading) {
+  PourStartLevel psl;
+  for (const Sample& s : loadSamples("co2_transfer_replay.csv")) {
+    if (s.scale != 1 || s.t > 2471201) continue;
+    psl.push(s.filtered, PourStartLevel::isCalm(s.raw, s.filtered), s.t);
+  }
+  EXPECT_NEAR(psl.level(17.98f), 18.13f, 0.03f);
 }
