@@ -306,6 +306,55 @@ that does not respond during startup leaves that scale disabled.</p>
 <h3>Temperature Sensor<a class="headerlink" href="#temperature-sensor" title="Permalink to this heading">¶</a></h3>
 <p>The system supports DS18B20 one-wire temperature sensors, with the ability to use one per scale base for precise monitoring of each keg’s environment.</p>
 </section>
+<section id="pressure-sensor">
+<h3>Pressure Sensor<a class="headerlink" href="#pressure-sensor" title="Permalink to this heading">¶</a></h3>
+<p>An optional gas line pressure sensor can be connected to the extension
+connector (J6, <em>Extension 1</em> on the PCB). It is an XIDIBEI XDB401 gauge pressure
+sensor with an I2C interface (address 0x7F). The sensor is connected as follows:</p>
+<div class="table-wrapper docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Pin</p></th>
+<th class="head"><p>PCB label</p></th>
+<th class="head"><p>Function</p></th>
+<th class="head"><p>Sensor</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>1</p></td>
+<td><p>GND</p></td>
+<td><p>Ground</p></td>
+<td><p>GND</p></td>
+</tr>
+<tr class="row-odd"><td><p>2</p></td>
+<td><p>DATA</p></td>
+<td><p>GPIO 2, used as SDA</p></td>
+<td><p>SDA</p></td>
+</tr>
+<tr class="row-even"><td><p>3</p></td>
+<td><p>PWR</p></td>
+<td><p>GPIO 4 (toggle), used as SCL</p></td>
+<td><p>SCL</p></td>
+</tr>
+<tr class="row-odd"><td><p>4</p></td>
+<td><p>3.3V</p></td>
+<td><p>+3.3 V supply</p></td>
+<td><p>VCC</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Choose a sensor with the smallest measuring range that covers what you want to
+measure, since the accuracy is relative to the full scale:</p>
+<ul class="simple">
+<li><p>Serving pressure is normally 0.8 - 1.2 bar. A 0 - 0.2 MPa (2 bar) sensor is
+enough if you only want to monitor serving pressure.</p></li>
+<li><p>To also follow carbonation pressure, which can be up to 3 bar, use a
+0 - 0.4 MPa (4 bar) sensor.</p></li>
+</ul>
+<p>Sensors with a larger range are not supported since the resolution is too poor
+in the normal pressure range.</p>
+</section>
 </section>
 <section id="credits">
 <h2>Credits<a class="headerlink" href="#credits" title="Permalink to this heading">¶</a></h2>
@@ -350,6 +399,7 @@ that does not respond during startup leaves that scale disabled.</p>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Configuration</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html#index">Index</a></li>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html#device-settings">Device - Settings</a></li>
+<li class="toctree-l2"><a class="reference internal" href="configuration.html#device-sensor">Device - Sensor</a></li>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html#device-calibration">Device - Calibration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html#device-statistics">Device - Statistics</a></li>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html#device-events">Device - Events</a></li>
@@ -452,6 +502,7 @@ that does not respond during startup leaves that scale disabled.</p>
 <li><a class="reference internal" href="#display">Display</a></li>
 <li><a class="reference internal" href="#hx711">HX711</a></li>
 <li><a class="reference internal" href="#temperature-sensor">Temperature Sensor</a></li>
+<li><a class="reference internal" href="#pressure-sensor">Pressure Sensor</a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#credits">Credits</a></li>

@@ -310,11 +310,17 @@ depends on the Brewfather response and configured credentials.</p>
 <p>Supports DS18B20 sensors on the shared OneWire bus. A sensor ID can be
 assigned to each tap for per-keg temperature display and integrations.</p>
 </li>
+<li><p><strong>Gas Line Pressure Sensor</strong></p>
+<p>Optional XIDIBEI XDB401 pressure sensor on the extension connector. The
+pressure is read every 30 seconds, shown on the index page, available in
+<code class="docutils literal notranslate"><span class="pre">/api/status</span></code> and sent to InfluxDB. The zero point is set with the
+<em>Calibrate zero</em> button on the Sensor page.</p>
+</li>
 <li><p><strong>Backup and Restore of Settings</strong></p>
 <p>Allows full backup and restore of device configurations as JSON files, useful for recovery from hardware issues or replicating setups across multiple devices by editing the “id” fields to match each unit’s unique ID (available on the index page).</p>
 </li>
 <li><p><strong>Unit Preferences</strong></p>
-<p>Flexible unit selection for temperature (Celsius or Fahrenheit), weight (kg or lbs), and volume (cl, UK fl. oz, or US fl. oz), with all internal calculations using metric units (Celsius, kg, cl) and automatic conversion for display.</p>
+<p>Flexible unit selection for temperature (Celsius or Fahrenheit), weight (kg or lbs), and volume (cl, UK fl. oz, or US fl. oz), and pressure (kPa, bar, or PSI), with all internal calculations using metric units (Celsius, kg, cl, kPa) and automatic conversion for display.</p>
 </li>
 </ul>
 </section>

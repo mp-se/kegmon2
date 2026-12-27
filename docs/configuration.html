@@ -254,7 +254,7 @@
 <p>This guide explains how to configure KegMon through its web interface. Access the device via a web browser using its IP address or mDNS name (e.g., kegmon.local). The interface is divided into sections for device settings, taps, integrations, and tools.</p>
 <section id="index">
 <h2>Index<a class="headerlink" href="#index" title="Permalink to this heading">¶</a></h2>
-<p>The main dashboard displays general device information, including temperatures and status. Only available data is shown.</p>
+<p>The main dashboard displays general device information, including temperatures, gas line pressure and status. Only available data is shown; the pressure card is shown when a pressure sensor is configured.</p>
 <a class="reference internal image-reference" href="_images/ui_home.png"><img alt="Index page" src="_images/ui_home.png" style="width: 600px;" /></a>
 </section>
 <section id="device-settings">
@@ -266,8 +266,29 @@
 <li><p><strong>Temperature format</strong>: Choose Celsius or Fahrenheit for temperature display.</p></li>
 <li><p><strong>Weight unit</strong>: Select kg or lbs for weight measurements.</p></li>
 <li><p><strong>Volume unit</strong>: Choose cl, UK fl. oz, or US fl. oz for volume display.</p></li>
+<li><p><strong>Pressure format</strong>: Choose kPa (default), bar, or PSI for the gas line pressure.</p></li>
 <li><p><strong>Dark Mode</strong>: Toggle between light and dark UI themes (also available via the menu bar).</p></li>
 </ul>
+</section>
+<section id="device-sensor">
+<h2>Device - Sensor<a class="headerlink" href="#device-sensor" title="Permalink to this heading">¶</a></h2>
+<p>Configure sensors connected to the extension connector.</p>
+<p><strong>Pressure</strong></p>
+<ul class="simple">
+<li><p><strong>Sensor</strong>: Select the connected sensor, or <em>None</em> if there is no sensor. The
+choices are XIDIBEI XDB401 pressure sensors with a measuring range of
+0 - 0.2 MPa (serving pressure only) or 0 - 0.4 MPa (also covers carbonation
+pressure). The sensor is initialized at startup, so the device must be
+restarted after the selection has been changed.</p></li>
+<li><p><strong>Zero offset</strong>: The offset that is added to the reading, in kPa. It cannot be
+edited, it is set by the calibration.</p></li>
+<li><p><strong>Calibrate zero</strong>: Sets the zero point of the sensor. Release all pressure
+from the sensor first (disconnect the gas or vent the line), then press the
+button. The device averages a few readings and stores the result as the new
+offset.</p></li>
+</ul>
+<p>The sensor is read every 30 seconds. The pressure is shown on the index page in
+the unit chosen under <em>Device - Settings</em>.</p>
 </section>
 <section id="device-calibration">
 <h2>Device - Calibration<a class="headerlink" href="#device-calibration" title="Permalink to this heading">¶</a></h2>
@@ -391,7 +412,9 @@ its token or the base URL is empty.</p>
 <p>Send data to InfluxDB for analysis.</p>
 <a class="reference internal image-reference" href="_images/ui_post_influxdb.png"><img alt="Influx integration" src="_images/ui_post_influxdb.png" style="width: 600px;" /></a>
 <p>Configure InfluxDB v2 for logging scale and internal parameters. When enabled,
-the firmware sends periodic data for all configured scales and records events.</p>
+the firmware sends periodic data for all configured scales and records events.
+If a pressure sensor is configured, the gas line pressure is included as
+<code class="docutils literal notranslate"><span class="pre">pressure_kpa</span></code> (always in kPa, regardless of the unit shown in the interface).</p>
 </section>
 <section id="serial-console">
 <h2>Serial Console<a class="headerlink" href="#serial-console" title="Permalink to this heading">¶</a></h2>
@@ -486,6 +509,7 @@ the page. The device restarts after a successful upload.</p>
 <li><a class="reference internal" href="#">Configuration</a><ul>
 <li><a class="reference internal" href="#index">Index</a></li>
 <li><a class="reference internal" href="#device-settings">Device - Settings</a></li>
+<li><a class="reference internal" href="#device-sensor">Device - Sensor</a></li>
 <li><a class="reference internal" href="#device-calibration">Device - Calibration</a></li>
 <li><a class="reference internal" href="#device-statistics">Device - Statistics</a></li>
 <li><a class="reference internal" href="#device-events">Device - Events</a></li>

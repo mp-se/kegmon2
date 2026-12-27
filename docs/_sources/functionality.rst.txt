@@ -77,10 +77,17 @@ KegMon is a comprehensive keg monitoring system designed for homebrewers, provid
   Supports DS18B20 sensors on the shared OneWire bus. A sensor ID can be
   assigned to each tap for per-keg temperature display and integrations.
 
+* **Gas Line Pressure Sensor**
+
+  Optional XIDIBEI XDB401 pressure sensor on the extension connector. The
+  pressure is read every 30 seconds, shown on the index page, available in
+  ``/api/status`` and sent to InfluxDB. The zero point is set with the
+  *Calibrate zero* button on the Sensor page.
+
 * **Backup and Restore of Settings**
 
   Allows full backup and restore of device configurations as JSON files, useful for recovery from hardware issues or replicating setups across multiple devices by editing the "id" fields to match each unit's unique ID (available on the index page).
 
 * **Unit Preferences**
 
-  Flexible unit selection for temperature (Celsius or Fahrenheit), weight (kg or lbs), and volume (cl, UK fl. oz, or US fl. oz), with all internal calculations using metric units (Celsius, kg, cl) and automatic conversion for display.
+  Flexible unit selection for temperature (Celsius or Fahrenheit), weight (kg or lbs), and volume (cl, UK fl. oz, or US fl. oz), and pressure (kPa, bar, or PSI), with all internal calculations using metric units (Celsius, kg, cl, kPa) and automatic conversion for display.
