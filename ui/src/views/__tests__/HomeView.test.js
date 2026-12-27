@@ -37,6 +37,22 @@ describe('HomeView', () => {
     expect(wrapper.exists()).toBe(true)
   })
 
+  it('shows a pressure card only when the sensor is active', () => {
+    const hasCard = (w) => w.html().includes('title="Pressure"')
+
+    status.pressure_unit = ''
+    expect(hasCard(shallowMount(HomeView))).toBe(false)
+
+    status.pressure_unit = 'kpa'
+    status.pressure = 82
+    const wrapper = shallowMount(HomeView)
+    expect(hasCard(wrapper)).toBe(true)
+    expect(wrapper.vm.pressureText).toBe('82.0 kPa')
+
+    status.pressure_unit = ''
+    status.pressure = null
+  })
+
   it('getTapClass responds to feature.no_scales', () => {
     global.feature.no_scales = 2
     const wrapper = shallowMount(HomeView)

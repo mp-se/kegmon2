@@ -37,6 +37,9 @@ void KegConfig::createJson(JsonObject& doc) const {
   // Handle project specific config
   doc[PARAM_WEIGHT_UNIT] = getWeightUnit();
   doc[PARAM_VOLUME_UNIT] = getVolumeUnit();
+  doc[PARAM_PRESSURE_UNIT] = getPressureUnit();
+  doc[PARAM_EXTRA_SENSOR_TYPE] = getExtraSensorTypeAsInt();
+  doc[PARAM_EXTRA_SENSOR_OFFSET] = getExtraSensorOffset();
   doc[PARAM_DISPLAY_LAYOUT] = getDisplayLayoutTypeAsInt();
   doc[PARAM_BREWFATHER_APIKEY] = getBrewfatherApiKey();
   doc[PARAM_BREWFATHER_USERKEY] = getBrewfatherUserKey();
@@ -103,6 +106,12 @@ void KegConfig::parseJson(JsonObject& doc) {
   // Handle project specific config
   if (!doc[PARAM_WEIGHT_UNIT].isNull()) setWeightUnit(doc[PARAM_WEIGHT_UNIT]);
   if (!doc[PARAM_VOLUME_UNIT].isNull()) setVolumeUnit(doc[PARAM_VOLUME_UNIT]);
+  if (!doc[PARAM_PRESSURE_UNIT].isNull())
+    setPressureUnit(doc[PARAM_PRESSURE_UNIT].as<String>());
+  if (!doc[PARAM_EXTRA_SENSOR_TYPE].isNull())
+    setExtraSensorType(doc[PARAM_EXTRA_SENSOR_TYPE].as<int>());
+  if (!doc[PARAM_EXTRA_SENSOR_OFFSET].isNull())
+    setExtraSensorOffset(doc[PARAM_EXTRA_SENSOR_OFFSET].as<float>());
 
   if (!doc[PARAM_BREWFATHER_APIKEY].isNull())
     setBrewfatherApiKey(doc[PARAM_BREWFATHER_APIKEY]);

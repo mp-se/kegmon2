@@ -30,6 +30,7 @@ import HomeView from '@/views/HomeView.vue'
 import DeviceSettingsView from '@/views/DeviceSettingsView.vue'
 import DeviceStatisticsView from '@/views/DeviceStatisticsView.vue'
 import DeviceHardwareView from '@/views/DeviceHardwareView.vue'
+import DeviceSensorView from '@/views/DeviceSensorView.vue'
 import DeviceCalibrationView from '@/views/DeviceCalibrationView.vue'
 import DeviceScaleTestView from '@/views/DeviceScaleTestView.vue'
 import DeviceWifiView from '@/views/DeviceWifiView.vue'
@@ -66,6 +67,11 @@ const routes = [
     path: '/device/hardware',
     name: 'device-hardware',
     component: DeviceHardwareView
+  },
+  {
+    path: '/device/sensor',
+    name: 'device-sensor',
+    component: DeviceSensorView
   },
   {
     path: '/device/calibration',
@@ -213,6 +219,10 @@ const items = ref([
         badge: badge.deviceHardwareBadge,
         path: '/device/hardware'
       },*/
+      {
+        label: 'Sensor',
+        path: '/device/sensor'
+      },
       {
         label: 'Calibration',
         badge: badge.deviceCalibrationBadge,

@@ -52,6 +52,10 @@ constexpr auto PIN_LED = BUILTIN_LED;
 #define PIN_SCALE_SDA4 16
 #define PIN_SCALE_SCK4 17
 #define PIN_DS 1
+// Extension connector J6 (pin 1 GND, 2 DATA, 3 TOGGLE, 4 +3.3V). The pins are
+// named as on the PCB. An I2C sensor uses DATA as SDA and TOGGLE as SCL.
+#define PIN_EXT_DATA 2
+#define PIN_EXT_TOGGLE 4
 #endif
 
 #endif  // SRC_MAIN_HPP_

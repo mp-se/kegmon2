@@ -8,7 +8,7 @@ This guide explains how to configure KegMon through its web interface. Access th
 Index
 *****
 
-The main dashboard displays general device information, including temperatures and status. Only available data is shown.
+The main dashboard displays general device information, including temperatures, gas line pressure and status. Only available data is shown; the pressure card is shown when a pressure sensor is configured.
 
 .. image:: images/ui_home.png
   :width: 600
@@ -27,7 +27,30 @@ Configure general device preferences here.
 * **Temperature format**: Choose Celsius or Fahrenheit for temperature display.
 * **Weight unit**: Select kg or lbs for weight measurements.
 * **Volume unit**: Choose cl, UK fl. oz, or US fl. oz for volume display.
+* **Pressure format**: Choose kPa (default), bar, or PSI for the gas line pressure.
 * **Dark Mode**: Toggle between light and dark UI themes (also available via the menu bar).
+
+Device - Sensor
+***************
+
+Configure sensors connected to the extension connector.
+
+**Pressure**
+
+* **Sensor**: Select the connected sensor, or *None* if there is no sensor. The
+  choices are XIDIBEI XDB401 pressure sensors with a measuring range of
+  0 - 0.2 MPa (serving pressure only) or 0 - 0.4 MPa (also covers carbonation
+  pressure). The sensor is initialized at startup, so the device must be
+  restarted after the selection has been changed.
+* **Zero offset**: The offset that is added to the reading, in kPa. It cannot be
+  edited, it is set by the calibration.
+* **Calibrate zero**: Sets the zero point of the sensor. Release all pressure
+  from the sensor first (disconnect the gas or vent the line), then press the
+  button. The device averages a few readings and stores the result as the new
+  offset.
+
+The sensor is read every 30 seconds. The pressure is shown on the index page in
+the unit chosen under *Device - Settings*.
 
 Device - Calibration
 ********************
@@ -206,6 +229,8 @@ Send data to InfluxDB for analysis.
 
 Configure InfluxDB v2 for logging scale and internal parameters. When enabled,
 the firmware sends periodic data for all configured scales and records events.
+If a pressure sensor is configured, the gas line pressure is included as
+``pressure_kpa`` (always in kPa, regardless of the unit shown in the interface).
 
 Serial Console
 **************

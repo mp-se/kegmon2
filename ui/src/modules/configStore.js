@@ -38,6 +38,10 @@ export const useConfigStore = defineStore('config', {
       temp_unit: '',
       weight_unit: '',
       volume_unit: '',
+      // Sensors
+      pressure_unit: 'kpa',
+      extra_sensor_type: 0,
+      extra_sensor_offset: 0,
       dark_mode: false,
       display_layout: 0,
       // Hardware
@@ -216,6 +220,9 @@ export const useConfigStore = defineStore('config', {
         this.temp_unit = json.temp_unit
         this.weight_unit = json.weight_unit
         this.volume_unit = json.volume_unit
+        this.pressure_unit = json.pressure_unit || 'kpa'
+        this.extra_sensor_type = json.extra_sensor_type || 0
+        this.extra_sensor_offset = json.extra_sensor_offset || 0
         this.dark_mode = json.dark_mode
         this.display_layout = json.display_layout
 

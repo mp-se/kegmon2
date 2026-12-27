@@ -117,6 +117,12 @@
           </div>
         </template>
 
+        <div class="col-md-4" v-if="status.pressure_unit">
+          <BsCard header="Sensor" title="Pressure">
+            <p class="text-center">{{ pressureText }}</p>
+          </BsCard>
+        </div>
+
         <div class="col-md-4">
           <BsCard header="Device" title="WIFI">
             <p class="text-center">{{ status.rssi }} dBm - {{ status.wifi_ssid }}</p>
@@ -180,8 +186,11 @@
 import { ref, computed, onBeforeMount, onBeforeUnmount } from 'vue'
 import { status, global, config } from '@/modules/pinia'
 import { logDebug, logError } from '@mp-se/espframework-ui-components'
+import { formatPressure } from '@/modules/pressure'
 
 const polling = ref(null)
+
+const pressureText = computed(() => formatPressure(status.pressure, status.pressure_unit))
 
 const getTapClass = () => {
   const noKegs = global.feature.no_scales

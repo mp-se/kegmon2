@@ -27,6 +27,9 @@ export var configData = {
   temp_unit: "C",
   weight_unit: "kg",
   volume_unit: "cl",
+  pressure_unit: "kpa",
+  extra_sensor_type: 2,
+  extra_sensor_offset: 0,
   dark_mode: false, 
   display_layout: 0,
   // Hardware
@@ -148,6 +151,8 @@ export var statusData = {
   weight_unit: "kg",
   volume_unit: "cl",
   temp_unit: "C",
+  pressure: 82.0,
+  pressure_unit: "kpa",
   rssi: -47,
   total_heap: 338292,
   free_heap: 202912,

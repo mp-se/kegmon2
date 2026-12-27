@@ -44,6 +44,8 @@ export const useStatusStore = defineStore('status', {
       weight_unit: '',
       volume_unit: '',
       temp_unit: '',
+      pressure: null,
+      pressure_unit: '',
       rssi: 0,
       total_heap: 0,
       free_heap: 0,
@@ -107,6 +109,8 @@ export const useStatusStore = defineStore('status', {
         this.weight_unit = json.weight_unit
         this.volume_unit = json.volume_unit
         this.temp_unit = json.temp_unit
+        this.pressure = json.pressure ?? null
+        this.pressure_unit = json.pressure_unit || ''
         this.rssi = json.rssi
         this.total_heap = json.total_heap
         this.free_heap = json.free_heap

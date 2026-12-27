@@ -67,11 +67,20 @@
             :disabled="global.disabled"
           ></BsInputRadio>
         </div>
-        <div class="col-md-6">
+        <div class="col-md-3">
           <BsInputRadio
             v-model="config.volume_unit"
             :options="volumeOptions"
             label="Volume Format"
+            width=""
+            :disabled="global.disabled"
+          ></BsInputRadio>
+        </div>
+        <div class="col-md-3">
+          <BsInputRadio
+            v-model="config.pressure_unit"
+            :options="pressureOptions"
+            label="Pressure Format"
             width=""
             :disabled="global.disabled"
           ></BsInputRadio>
@@ -167,6 +176,12 @@ const volumeOptions = ref([
 const weightOptions = ref([
   { label: 'Kilograms (kg)', value: 'kg' },
   { label: 'Pounds (lbs)', value: 'lbs' }
+])
+
+const pressureOptions = ref([
+  { label: 'Bar', value: 'bar' },
+  { label: 'kPa', value: 'kpa' },
+  { label: 'PSI', value: 'psi' }
 ])
 
 const uiOptions = ref([

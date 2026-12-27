@@ -34,6 +34,9 @@ constexpr auto PARAM_DISPLAY_LAYOUT = "display_layout";
 // constexpr auto PARAM_TEMP_SENSOR = "temp_sensor";
 constexpr auto PARAM_WEIGHT_UNIT = "weight_unit";
 constexpr auto PARAM_VOLUME_UNIT = "volume_unit";
+constexpr auto PARAM_PRESSURE_UNIT = "pressure_unit";
+constexpr auto PARAM_EXTRA_SENSOR_TYPE = "extra_sensor_type";
+constexpr auto PARAM_EXTRA_SENSOR_OFFSET = "extra_sensor_offset";
 
 // JSON array field names for per-scale configuration
 constexpr auto PARAM_BREWSPY_TOKENS = "brewspy_tokens";
@@ -92,10 +95,41 @@ constexpr auto VOLUME_UK = "uk-oz";
 enum DisplayLayoutType { Default = 0 };
 enum TempSensorType { SensorDS18B20 = 0 };
 
+// Sensor on the extension connector. The type selects the driver and the
+// measuring range. The numbering is the same as in PressureMon, so there is
+// room to add other kinds of sensors (e.g. a second temperature sensor) later.
+//
+// Only pressure sensors that fit the use are listed: serving pressure is
+// 0.8-1.2 bar and carbonation up to 3 bar. A full scale of 2 bar is enough for
+// serving only, 4 bar also covers carbonation. Larger sensors are left out to
+// keep the resolution as good as possible in the normal range.
+enum ExtraSensorType {
+  ExtraSensorNone = 0,
+  ExtraSensorXidibeiXDB401_200kPa = 1,  // 0-0.2 MPa, serving pressure only
+  ExtraSensorXidibeiXDB401_400kPa = 2,  // 0-0.4 MPa
+};
+
+// Full scale in kPa for the pressure sensors, 0 for types that are not one
+inline float extraSensorRangeKpa(ExtraSensorType t) {
+  switch (t) {
+    case ExtraSensorXidibeiXDB401_200kPa: return 200;
+    case ExtraSensorXidibeiXDB401_400kPa: return 400;
+    default: return 0;
+  }
+}
+
+inline bool isExtraSensorType(int t) {
+  return t == ExtraSensorNone ||
+         extraSensorRangeKpa(static_cast<ExtraSensorType>(t)) > 0;
+}
+
 class KegConfig : public BaseConfig {
  private:
   String _weightUnit = WEIGHT_KG;
   String _volumeUnit = VOLUME_CL;
+  String _pressureUnit = "kpa";
+  ExtraSensorType _extraSensorType = ExtraSensorNone;
+  float _extraSensorOffset = 0;  // Zero offset of the extra sensor, in kPa for pressure
 
   String _brewfatherUserKey = "";
   String _brewfatherApiKey = "";
@@ -265,6 +299,27 @@ class KegConfig : public BaseConfig {
       _weightUnit = s;
       _saveNeeded = true;
     }
+  }
+
+  const char* getPressureUnit() const { return _pressureUnit.c_str(); }
+  void setPressureUnit(String s) {
+    if (s == "bar" || s == "kpa" || s == "psi") {
+      _pressureUnit = s;
+      _saveNeeded = true;
+    }
+  }
+  ExtraSensorType getExtraSensorType() const { return _extraSensorType; }
+  int getExtraSensorTypeAsInt() const { return _extraSensorType; }
+  void setExtraSensorType(int t) {
+    if (isExtraSensorType(t)) {
+      _extraSensorType = static_cast<ExtraSensorType>(t);
+      _saveNeeded = true;
+    }
+  }
+  float getExtraSensorOffset() const { return _extraSensorOffset; }
+  void setExtraSensorOffset(float v) {
+    _extraSensorOffset = v;
+    _saveNeeded = true;
   }
 
   const char* getVolumeUnit() const { return _volumeUnit.c_str(); }

@@ -31,6 +31,7 @@
 #include <looptimer.hpp>
 #include <main.hpp>
 #include <ota.hpp>
+#include <pressure.hpp>
 #include <scale.hpp>
 #include <sdcard_mmc.hpp>
 #include <sdcard_sd.hpp>
@@ -214,6 +215,9 @@ void setup() {
   mySerialWebSocket.begin(myWebHandler.getWebServer(), &EspSerial);
   mySerial.begin(&mySerialWebSocket);
   myTemp.setup();
+  myPressure.setup(&Wire, PIN_EXT_DATA, PIN_EXT_TOGGLE,
+                   extraSensorRangeKpa(myConfig.getExtraSensorType()),
+                   myConfig.getExtraSensorOffset());
 
   Log.notice(F("Main: Setup completed." CR));
 
@@ -235,7 +239,7 @@ void setup() {
       Log.notice(F("Main: Launching scale detection task on core 1" CR));
       xTaskCreatePinnedToCore(scaleDetectionTask,    // Task function
                               "ScaleDetectionTask",  // Task name
-                              4096,                  // Stack size (4KB)
+                              8192,                  // Stack size (8KB)
                               nullptr,               // Task parameter
                               1,  // Priority (0=idle, higher=more important)
                               &scaleTaskHandle,  // Task handle output
@@ -477,6 +481,17 @@ void loop() {
     }
   }
 
+  // Zero calibration of the pressure sensor, requested from the web interface
+  if (myPressure.isCalibrateRequested()) {
+    float offset = 0;
+    if (myPressure.calibrate(offset)) {
+      myConfig.setExtraSensorOffset(offset);
+      myConfig.saveFile();
+    } else {
+      Log.error(F("Main: Pressure calibration failed." CR));
+    }
+  }
+
   // Handle peridoic updadates like pushing data and reading temperature sensors
   if (loopTimer.hasExpired()) {
     loopTimer.reset();
@@ -485,6 +500,9 @@ void loop() {
     if (!(loopTimer.getLoopCounter() % 15)) {
       Log.notice(F("LOOP: Reading temperature sensors." CR));
       myTemp.read();
+      myPressure.read();  // No-op without a sensor
+      Log.notice(F("LOOP: Scale task stack, %d bytes left at minimum." CR),
+                 static_cast<int>(uxTaskGetStackHighWaterMark(scaleTaskHandle)));
     }
   }
 }
@@ -535,6 +553,12 @@ void dumpDataToInfluxDB() {
         snprintf(&buf[0], sizeof(buf), "tempC%i=%f,", i + 1, v);
         s = s + &buf[0];
       }
+    }
+
+    v = myPressure.getPressureKpa();
+    if (!isnan(v)) {
+      snprintf(&buf[0], sizeof(buf), "pressure_kpa=%f,", v);
+      s = s + &buf[0];
     }
 
     // Scale filter data - all computed values

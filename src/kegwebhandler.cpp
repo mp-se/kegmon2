@@ -28,6 +28,7 @@
 #include <kegpush.hpp>
 #include <kegwebhandler.hpp>
 #include <main.hpp>
+#include <pressure.hpp>
 #include <scale.hpp>
 #include <sdcard_mmc.hpp>
 #include <sdcard_sd.hpp>
@@ -218,6 +219,10 @@ void KegWebHandler::setupWebHandlers() {
   _server->on("/api/hardware", HTTP_GET,
               [this](AsyncWebServerRequest *request) {
                 this->webHardwareScan(request);
+              });
+  _server->on("/api/pressure/calibrate", HTTP_GET,
+              [this](AsyncWebServerRequest *request) {
+                this->webPressureCalibrate(request);
               });
   _server->on("/api/factory", HTTP_GET, [this](AsyncWebServerRequest *request) {
     this->webHandleFactoryDefaults(request);
@@ -540,6 +545,25 @@ void KegWebHandler::webScaleFactor(AsyncWebServerRequest *request,
   request->send(response);
 }
 
+// Zero calibration of the pressure sensor, done by the main loop
+void KegWebHandler::webPressureCalibrate(AsyncWebServerRequest *request) {
+  if (!isAuthenticated(request)) {
+    return;
+  }
+
+  Log.notice(F("WEB : webServer callback /api/pressure/calibrate." CR));
+  const bool active = myPressure.isActive();
+  if (active) myPressure.scheduleCalibrate();
+
+  AsyncJsonResponse *response = new AsyncJsonResponse(false);
+  JsonObject obj = response->getRoot().as<JsonObject>();
+  obj[PARAM_SUCCESS] = active;
+  obj[PARAM_MESSAGE] = active ? "Pressure calibration is scheduled"
+                              : "No pressure sensor found";
+  response->setLength();
+  request->send(response);
+}
+
 void KegWebHandler::webFeature(AsyncWebServerRequest *request) {
   Log.notice(F("WEB : webServer callback /api/feature." CR));
 
@@ -665,6 +689,13 @@ void KegWebHandler::webStatus(AsyncWebServerRequest *request) {
 
       // scale[PARAM_SCALE_RAW] = myScale.readLastRaw(idx);
     }
+  }
+
+  // Gas line pressure, in the unit chosen in the configuration
+  if (myPressure.isActive()) {
+    const float pressure = myPressure.getPressure(myConfig.getPressureUnit());
+    obj[PARAM_PRESSURE_UNIT] = myConfig.getPressureUnit();
+    if (!isnan(pressure)) obj["pressure"] = serialized(String(pressure, 2));
   }
 
   // Return array of all temperature sensors

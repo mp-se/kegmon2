@@ -79,6 +79,33 @@ Temperature Sensor
 
 The system supports DS18B20 one-wire temperature sensors, with the ability to use one per scale base for precise monitoring of each keg's environment.
 
+Pressure Sensor
+***************
+
+An optional gas line pressure sensor can be connected to the extension
+connector (J6, *Extension 1* on the PCB). It is an XIDIBEI XDB401 gauge pressure
+sensor with an I2C interface (address 0x7F). The sensor is connected as follows:
+
+====  =========  =====================================  ===============
+Pin   PCB label  Function                               Sensor
+====  =========  =====================================  ===============
+1     GND        Ground                                 GND
+2     DATA       GPIO 2, used as SDA                    SDA
+3     PWR        GPIO 4 (toggle), used as SCL           SCL
+4     3.3V       +3.3 V supply                          VCC
+====  =========  =====================================  ===============
+
+Choose a sensor with the smallest measuring range that covers what you want to
+measure, since the accuracy is relative to the full scale:
+
+* Serving pressure is normally 0.8 - 1.2 bar. A 0 - 0.2 MPa (2 bar) sensor is
+  enough if you only want to monitor serving pressure.
+* To also follow carbonation pressure, which can be up to 3 bar, use a
+  0 - 0.4 MPa (4 bar) sensor.
+
+Sensors with a larger range are not supported since the resolution is too poor
+in the normal pressure range.
+
 Credits
 =======
 Thanks to the following projects and libraries that made KegMon possible:
