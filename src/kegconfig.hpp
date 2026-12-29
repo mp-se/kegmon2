@@ -101,12 +101,14 @@ enum TempSensorType { SensorDS18B20 = 0 };
 //
 // Only pressure sensors that fit the use are listed: serving pressure is
 // 0.8-1.2 bar and carbonation up to 3 bar. A full scale of 2 bar is enough for
-// serving only, 4 bar also covers carbonation. Larger sensors are left out to
-// keep the resolution as good as possible in the normal range.
+// serving only, 4 bar also covers carbonation. 5 bar has the poorest resolution
+// and is only there for those who already have such a sensor. Larger sensors
+// are left out.
 enum ExtraSensorType {
   ExtraSensorNone = 0,
   ExtraSensorXidibeiXDB401_200kPa = 1,  // 0-0.2 MPa, serving pressure only
   ExtraSensorXidibeiXDB401_400kPa = 2,  // 0-0.4 MPa
+  ExtraSensorXidibeiXDB401_500kPa = 3,  // 0-0.5 MPa
 };
 
 // Full scale in kPa for the pressure sensors, 0 for types that are not one
@@ -114,6 +116,7 @@ inline float extraSensorRangeKpa(ExtraSensorType t) {
   switch (t) {
     case ExtraSensorXidibeiXDB401_200kPa: return 200;
     case ExtraSensorXidibeiXDB401_400kPa: return 400;
+    case ExtraSensorXidibeiXDB401_500kPa: return 500;
     default: return 0;
   }
 }

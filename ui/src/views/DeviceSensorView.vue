@@ -111,7 +111,8 @@ import { sharedHttpClient as http, logError } from '@mp-se/espframework-ui-compo
 const sensorOptions = ref([
   { label: 'None', value: 0 },
   { label: 'Pressure XIDIBEI XDB401, 0 - 0.2 MPa (serving only)', value: 1 },
-  { label: 'Pressure XIDIBEI XDB401, 0 - 0.4 MPa', value: 2 }
+  { label: 'Pressure XIDIBEI XDB401, 0 - 0.4 MPa', value: 2 },
+  { label: 'Pressure XIDIBEI XDB401, 0 - 0.5 MPa', value: 3 }
 ])
 
 const save = () => {
