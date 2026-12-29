@@ -356,6 +356,7 @@ void KegWebHandler::webConfigPost(AsyncWebServerRequest *request,
   myConfig.parseJson(obj);
   obj.clear();
   myConfig.saveFile();
+  myPressure.scheduleApplyConfig();
 
   AsyncJsonResponse *response = new AsyncJsonResponse(false);
   obj = response->getRoot().as<JsonObject>();

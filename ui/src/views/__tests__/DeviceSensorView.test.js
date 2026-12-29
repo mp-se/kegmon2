@@ -60,11 +60,4 @@ describe('DeviceSensorView', () => {
     expect(global.messageError).toBe('Failed to calibrate the pressure sensor')
     expect(global.disabled).toBe(false)
   })
-
-  it('restart calls config.restart', async () => {
-    config.restart = vi.fn(async () => {})
-    const wrapper = shallowMount(DeviceSensorView)
-    await wrapper.vm.restart()
-    expect(config.restart).toHaveBeenCalled()
-  })
 })

@@ -27,6 +27,16 @@ bool PressureSensor::setup(TwoWire* wire, int sda, int scl, float rangeKpa,
   return _active;
 }
 
+bool PressureSensor::applyConfig(TwoWire* wire, int sda, int scl,
+                                 float rangeKpa, float offsetKpa) {
+  if (rangeKpa == _rangeKpa) {
+    _offsetKpa = offsetKpa;
+    return false;
+  }
+  setup(wire, sda, scl, rangeKpa, offsetKpa);
+  return true;
+}
+
 bool PressureSensor::read() {
   if (!_active) return false;
 

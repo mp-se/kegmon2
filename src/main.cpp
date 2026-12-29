@@ -481,6 +481,16 @@ void loop() {
     }
   }
 
+  // Pick up a changed sensor type or offset after the configuration has been
+  // saved, without a restart, and take a first reading right away so the value
+  // shows up on the home page.
+  if (myPressure.consumeApplyRequest() &&
+      myPressure.applyConfig(&Wire, PIN_EXT_DATA, PIN_EXT_TOGGLE,
+                             extraSensorRangeKpa(myConfig.getExtraSensorType()),
+                             myConfig.getExtraSensorOffset())) {
+    myPressure.read();
+  }
+
   // Zero calibration of the pressure sensor, requested from the web interface
   if (myPressure.isCalibrateRequested()) {
     float offset = 0;

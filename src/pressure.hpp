@@ -26,6 +26,7 @@ class PressureSensor {
   float _offsetKpa = 0;
   float _rawKpa = NAN;  // Reading without the offset
   volatile bool _calibrateRequested = false;
+  volatile bool _applyRequested = false;
   float _pressureKpa = NAN;
   float _temperatureC = NAN;
   bool _active = false;
@@ -35,6 +36,21 @@ class PressureSensor {
   bool setup(TwoWire* wire, int sda, int scl, float rangeKpa, float offsetKpa);
   bool read();
   bool isActive() const { return _active; }
+
+  // Follows the configuration at runtime so no restart is needed: runs setup()
+  // again if the sensor type (range) has changed, otherwise only takes over the
+  // offset. Returns true if the sensor was set up again.
+  bool applyConfig(TwoWire* wire, int sda, int scl, float rangeKpa,
+                   float offsetKpa);
+
+  // Set when the configuration is saved. The web handler must not touch the
+  // I2C bus itself (it runs in another task), so the main loop does the work.
+  void scheduleApplyConfig() { _applyRequested = true; }
+  bool consumeApplyRequest() {
+    const bool r = _applyRequested;
+    _applyRequested = false;
+    return r;
+  }
 
   // Zero calibration: schedule from the web handler, run from the main loop.
   // Averages a few readings with no pressure applied and stores the negated

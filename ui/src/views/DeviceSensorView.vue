@@ -30,7 +30,7 @@
       <p class="h5">Pressure</p>
       <p class="text-muted">
         Gas line pressure sensor (XIDIBEI XDB401, I2C on the extension connector). The sensor is
-        read every 30 seconds. Changes take effect after a restart. The unit is set under
+        read every 30 seconds. Changes take effect when saved. The unit is set under
         Device - Settings.
       </p>
 
@@ -84,16 +84,7 @@
               :hidden="!global.disabled"
             ></span>
             &nbsp;Save</button
-          >&nbsp;
-
-          <button
-            @click="restart()"
-            type="button"
-            class="btn btn-secondary"
-            :disabled="global.disabled"
           >
-            &nbsp;Restart device
-          </button>
         </div>
       </div>
     </form>
@@ -144,9 +135,5 @@ const calibrate = async () => {
   } finally {
     global.disabled = false
   }
-}
-
-async function restart() {
-  await config.restart()
 }
 </script>

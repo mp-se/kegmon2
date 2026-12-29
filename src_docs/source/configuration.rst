@@ -40,8 +40,8 @@ Configure sensors connected to the extension connector.
 * **Sensor**: Select the connected sensor, or *None* if there is no sensor. The
   choices are XIDIBEI XDB401 pressure sensors with a measuring range of
   0 - 0.2 MPa (serving pressure only), 0 - 0.4 MPa (also covers carbonation
-  pressure) or 0 - 0.5 MPa. The sensor is initialized at startup, so the device must be
-  restarted after the selection has been changed.
+  pressure) or 0 - 0.5 MPa. The sensor is initialized when the selection is saved, no
+  restart is needed.
 * **Zero offset**: The offset that is added to the reading, in kPa. It cannot be
   edited, it is set by the calibration.
 * **Calibrate zero**: Sets the zero point of the sensor. Release all pressure
