@@ -350,7 +350,7 @@ value when one is available.</p></li>
 <p>View and manage beers on tap, with options to import from integrations.</p>
 <a class="reference internal image-reference" href="_images/ui_taps_beer.png"><img alt="Tap beers" src="_images/ui_taps_beer.png" style="width: 600px;" /></a>
 <p>Use the per-tap buttons to import beer details from configured BrewSpy,
-Brewfather, BrewLogger, or BrewGraph integrations. Available fields depend on
+Brewfather, or BrewGraph integrations. Available fields depend on
 the service response; the app can populate name, FG, EBC, ABV, and IBU where
 provided.</p>
 </section>
@@ -389,14 +389,9 @@ or automations.</p>
 <a class="reference internal image-reference" href="_images/ui_post_barhelper.png"><img alt="Barhelper integration" src="_images/ui_post_barhelper.png" style="width: 600px;" /></a>
 <p>Enter API keys and monitor names. Obtain the key from Barhelper settings (save it securely, as it’s not retrievable later). Monitors are added automatically on first run.</p>
 </section>
-<section id="integration-brewlogger">
-<h2>Integration - BrewLogger<a class="headerlink" href="#integration-brewlogger" title="Permalink to this heading">¶</a></h2>
-<p>Enter the BrewLogger base URL. KegMon sends stable volume and pour information
-to the configured service, and can request beer information from the tap beer
-page.</p>
-</section>
 <section id="integration-brewgraph">
 <h2>Integration - BrewGraph<a class="headerlink" href="#integration-brewgraph" title="Permalink to this heading">¶</a></h2>
+<a class="reference internal image-reference" href="_images/ui_post_brewgraph.png"><img alt="BrewGraph integration" src="_images/ui_post_brewgraph.png" style="width: 600px;" /></a>
 <p>Open <strong>Integrations → BrewGraph</strong> and enter the service base URL plus one token
 for each keg. KegMon sends stable keg-volume and pour updates using the token
 for that scale. The <strong>Taps → Beers</strong> page can also fetch beer name, ABV, IBU,
@@ -521,7 +516,6 @@ the page. The device restarts after a successful upload.</p>
 <li><a class="reference internal" href="#integration-brewfather">Integration - Brewfather</a></li>
 <li><a class="reference internal" href="#integration-brewspy">Integration - Brewspy</a></li>
 <li><a class="reference internal" href="#integration-barhelper">Integration - Barhelper</a></li>
-<li><a class="reference internal" href="#integration-brewlogger">Integration - BrewLogger</a></li>
 <li><a class="reference internal" href="#integration-brewgraph">Integration - BrewGraph</a></li>
 <li><a class="reference internal" href="#integration-influx">Integration - Influx</a></li>
 <li><a class="reference internal" href="#serial-console">Serial Console</a></li>

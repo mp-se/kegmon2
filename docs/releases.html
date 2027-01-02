@@ -251,19 +251,52 @@
         <article role="main" id="furo-main-content">
           <section id="releases">
 <span id="id1"></span><h1>Releases<a class="headerlink" href="#releases" title="Permalink to this heading">¶</a></h1>
+<section id="v2-0-0-beta-1">
+<h2>v2.0.0 - beta 1<a class="headerlink" href="#v2-0-0-beta-1" title="Permalink to this heading">¶</a></h2>
+<p>This is the first beta. The focus since alfa 1 has been pour detection. Please
+report pours that are missed, counted twice or registered with the wrong volume.</p>
+<p>Pour detection</p>
+<ul class="simple">
+<li><p>Reworked detection that tracks thermal drift and uses a sliding window for the slope.</p></li>
+<li><p>Slow pours at low pressure are detected.</p></li>
+<li><p>A pour is published once the weight has settled, and foamy pours in several
+rounds are merged into one.</p></li>
+<li><p>Better handling of jolts and disturbances that hit several scales at once.</p></li>
+</ul>
+<p>New features</p>
+<ul class="simple">
+<li><p>Support for a gas line pressure sensor (XIDIBEI XDB401, 0.2, 0.4 or 0.5 MPa).</p></li>
+<li><p>A <em>Scale test</em> page with live weights, zeroing without losing the calibration
+factor and measurements with known weights.</p></li>
+<li><p>Optional linearity sweep in the calibration wizard.</p></li>
+<li><p>BrewGraph integration.</p></li>
+<li><p>InfluxDB now also receives live weight, drift reference, calibration values
+and gas line pressure.</p></li>
+<li><p>Hourly status events with a weight snapshot, and an extended event log format.</p></li>
+<li><p>The web interface is prepared for translations (English only for now).</p></li>
+<li><p>The firmware upload page rejects files built for another chip or board variant.</p></li>
+<li><p>3D models for the case base and lid.</p></li>
+</ul>
+<p>Fixes</p>
+<ul class="simple">
+<li><p>Beer volume calculations in integrations, CSV events and recent events.</p></li>
+<li><p>Restoring a backup now restores the scale calibration.</p></li>
+<li><p>A scale whose HX711 is not ready at startup is retried before it is disabled.</p></li>
+<li><p>Statistics, “last pour” and event timestamps show correct values.</p></li>
+</ul>
+<p>Removed</p>
+<ul class="simple">
+<li><p>BrewLogger integration.</p></li>
+</ul>
+</section>
 <section id="v2-0-0-alfa-1">
 <h2>v2.0.0 - alfa 1<a class="headerlink" href="#v2-0-0-alfa-1" title="Permalink to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>New redesigned hardware and PCB for supporting more than 2 scales (PCB v1.1 required)</p></li>
 <li><p>New scale reading and filtering engine to improve accuracy and pour detection.</p></li>
 <li><p>Event based engine so now its possible to send notification to HA when entering pouring state or any other state.</p></li>
-<li><p>Upgraded depdendencies to latest versions</p></li>
+<li><p>Upgraded dependencies to latest versions</p></li>
 </ul>
-<section id="current-source-configuration">
-<h3>Current source configuration<a class="headerlink" href="#current-source-configuration" title="Permalink to this heading">¶</a></h3>
-<p>The PlatformIO configuration identifies the current v2.0.0 build as <code class="docutils literal notranslate"><span class="pre">alfa</span> <span class="pre">1</span></code>.
-This documentation tracks the source tree rather than a separately tagged
-release artifact.</p>
 <p>Dropped support for</p>
 <ul class="simple">
 <li><p>DHT22 and BME temperature sensors (use DS18B20 instead).</p></li>
@@ -276,7 +309,6 @@ release artifact.</p>
 <li><p>BLE temperature sensor support</p></li>
 <li><p>Additional TFT display options</p></li>
 </ul>
-</section>
 </section>
 </section>
 
@@ -336,10 +368,8 @@ release artifact.</p>
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">Releases</a><ul>
-<li><a class="reference internal" href="#v2-0-0-alfa-1">v2.0.0 - alfa 1</a><ul>
-<li><a class="reference internal" href="#current-source-configuration">Current source configuration</a></li>
-</ul>
-</li>
+<li><a class="reference internal" href="#v2-0-0-beta-1">v2.0.0 - beta 1</a></li>
+<li><a class="reference internal" href="#v2-0-0-alfa-1">v2.0.0 - alfa 1</a></li>
 </ul>
 </li>
 </ul>

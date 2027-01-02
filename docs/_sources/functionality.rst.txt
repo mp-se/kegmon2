@@ -53,10 +53,9 @@ KegMon is a comprehensive keg monitoring system designed for homebrewers, provid
 
   Connects to BrewSpy to fetch and import brew data, automatically updating keg levels and beer information when batches are changed or new brews are added.
 
-* **BrewLogger and Barhelper Integrations**
+* **Barhelper Integration**
 
-  Sends keg and pour information to the configured BrewLogger endpoint and can
-  publish keg information to configured Barhelper monitors.
+  Publishes keg information to configured Barhelper monitors.
 
 * **BrewGraph Integration**
 

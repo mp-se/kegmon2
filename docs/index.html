@@ -253,15 +253,15 @@
 <h1>Welcome to KegMon2 - Keg Level Monitor<a class="headerlink" href="#welcome-to-kegmon2-keg-level-monitor" title="Permalink to this heading">¶</a></h1>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>Reflects the current v2.0.0 (alfa 1), last reviewed 2026-09-15.</p>
+<p>Reflects the current v2.0.0 (beta 1).</p>
 </div>
 <section id="introduction">
 <h2>Introduction<a class="headerlink" href="#introduction" title="Permalink to this heading">¶</a></h2>
 <p>KegMon2 is an open-source keg monitoring system for tracking beer levels,
 pours, and scale conditions. It supports up to four scales on the Lolin
 ESP32-S3 PRO and provides a TFT display and browser-based interface.
-Integrations include Home Assistant over MQTT, Brewfather, BrewSpy, BrewLogger,
-BrewGraph, Barhelper, and InfluxDB v2; their supported data flows differ.</p>
+Integrations include Home Assistant over MQTT, Brewfather, BrewSpy, BrewGraph,
+Barhelper, and InfluxDB v2; their supported data flows differ.</p>
 <p>The system features two primary interfaces: a graphical TFT display on the device and a web-based interface accessible from any browser. It uses advanced filtering algorithms to compensate for the unpredictability of inexpensive load cells, ensuring stable and accurate readings.</p>
 <p>To detect level changes, KegMon employs a dual-filter approach: a fast filter triggers the system into a “pouring” state upon initial weight changes, while slower filters validate the event by measuring the weight drop per second (slope). This helps distinguish genuine pours from minor fluctuations.</p>
 <p>The per-scale state machine detects pouring from weight-slope changes and waits
@@ -356,6 +356,13 @@ enough if you only want to monitor serving pressure.</p></li>
 in the normal pressure range.</p>
 </section>
 </section>
+<section id="sponsor">
+<h2>Sponsor<a class="headerlink" href="#sponsor" title="Permalink to this heading">¶</a></h2>
+<a class="reference external image-reference" href="https://www.pcbway.com/"><img alt="PCBWay logo" src="_images/pcbway.png" style="width: 250px;" /></a>
+<p><a class="reference external" href="https://www.pcbway.com/">PCBWay</a> has sponsored this project with PCBs for the
+KegMon controller and scale boards. Thank you for supporting open source
+hardware for home brewing!</p>
+</section>
 <section id="credits">
 <h2>Credits<a class="headerlink" href="#credits" title="Permalink to this heading">¶</a></h2>
 <p>Thanks to the following projects and libraries that made KegMon possible:</p>
@@ -379,6 +386,7 @@ in the normal pressure range.</p>
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="functionality.html">Functionality</a></li>
 <li class="toctree-l1"><a class="reference internal" href="releases.html">Releases</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="releases.html#v2-0-0-beta-1">v2.0.0 - beta 1</a></li>
 <li class="toctree-l2"><a class="reference internal" href="releases.html#v2-0-0-alfa-1">v2.0.0 - alfa 1</a></li>
 </ul>
 </li>
@@ -411,7 +419,6 @@ in the normal pressure range.</p>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html#integration-brewfather">Integration - Brewfather</a></li>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html#integration-brewspy">Integration - Brewspy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html#integration-barhelper">Integration - Barhelper</a></li>
-<li class="toctree-l2"><a class="reference internal" href="configuration.html#integration-brewlogger">Integration - BrewLogger</a></li>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html#integration-brewgraph">Integration - BrewGraph</a></li>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html#integration-influx">Integration - Influx</a></li>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html#serial-console">Serial Console</a></li>
@@ -505,6 +512,7 @@ in the normal pressure range.</p>
 <li><a class="reference internal" href="#pressure-sensor">Pressure Sensor</a></li>
 </ul>
 </li>
+<li><a class="reference internal" href="#sponsor">Sponsor</a></li>
 <li><a class="reference internal" href="#credits">Credits</a></li>
 <li><a class="reference internal" href="#indices-and-tables">Indices and tables</a></li>
 </ul>
