@@ -7,7 +7,7 @@ Welcome to KegMon2 - Keg Level Monitor
 --------------------------------------
 
 .. note::
-  Reflects the current v2.0.0 (alfa 1), last reviewed 2026-09-15.
+  Reflects the current v2.0.0 (beta 1).
 
 Introduction
 ============
@@ -15,8 +15,8 @@ Introduction
 KegMon2 is an open-source keg monitoring system for tracking beer levels,
 pours, and scale conditions. It supports up to four scales on the Lolin
 ESP32-S3 PRO and provides a TFT display and browser-based interface.
-Integrations include Home Assistant over MQTT, Brewfather, BrewSpy, BrewLogger,
-BrewGraph, Barhelper, and InfluxDB v2; their supported data flows differ.
+Integrations include Home Assistant over MQTT, Brewfather, BrewSpy, BrewGraph,
+Barhelper, and InfluxDB v2; their supported data flows differ.
 
 The system features two primary interfaces: a graphical TFT display on the device and a web-based interface accessible from any browser. It uses advanced filtering algorithms to compensate for the unpredictability of inexpensive load cells, ensuring stable and accurate readings.
 
@@ -105,6 +105,18 @@ measure, since the accuracy is relative to the full scale:
 
 Sensors with a larger range are not supported since the resolution is too poor
 in the normal pressure range.
+
+Sponsor
+=======
+
+.. image:: images/pcbway.png
+  :width: 250
+  :alt: PCBWay logo
+  :target: https://www.pcbway.com/
+
+`PCBWay <https://www.pcbway.com/>`_ has sponsored this project with PCBs for the
+KegMon controller and scale boards. Thank you for supporting open source
+hardware for home brewing!
 
 Credits
 =======

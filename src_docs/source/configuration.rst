@@ -133,7 +133,7 @@ View and manage beers on tap, with options to import from integrations.
   :alt: Tap beers
 
 Use the per-tap buttons to import beer details from configured BrewSpy,
-Brewfather, BrewLogger, or BrewGraph integrations. Available fields depend on
+Brewfather, or BrewGraph integrations. Available fields depend on
 the service response; the app can populate name, FG, EBC, ABV, and IBU where
 provided.
 
@@ -197,15 +197,12 @@ Integrate with Barhelper for additional monitoring.
 
 Enter API keys and monitor names. Obtain the key from Barhelper settings (save it securely, as it's not retrievable later). Monitors are added automatically on first run.
 
-Integration - BrewLogger
-************************
-
-Enter the BrewLogger base URL. KegMon sends stable volume and pour information
-to the configured service, and can request beer information from the tap beer
-page.
-
 Integration - BrewGraph
 ************************
+
+.. image:: images/ui_post_brewgraph.png
+  :width: 600
+  :alt: BrewGraph integration
 
 Open **Integrations → BrewGraph** and enter the service base URL plus one token
 for each keg. KegMon sends stable keg-volume and pour updates using the token
