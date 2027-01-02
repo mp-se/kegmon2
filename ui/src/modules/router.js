@@ -30,7 +30,9 @@ import HomeView from '@/views/HomeView.vue'
 import DeviceSettingsView from '@/views/DeviceSettingsView.vue'
 import DeviceStatisticsView from '@/views/DeviceStatisticsView.vue'
 import DeviceHardwareView from '@/views/DeviceHardwareView.vue'
+import DeviceSensorView from '@/views/DeviceSensorView.vue'
 import DeviceCalibrationView from '@/views/DeviceCalibrationView.vue'
+import DeviceScaleTestView from '@/views/DeviceScaleTestView.vue'
 import DeviceWifiView from '@/views/DeviceWifiView.vue'
 import DeviceEventView from '@/views/DeviceEventView.vue'
 import TapsSettingsView from '@/views/TapsSettingsView.vue'
@@ -41,7 +43,7 @@ import IntHassView from '@/views/IntHassView.vue'
 import IntBrewfatherView from '@/views/IntBrewfatherView.vue'
 import IntBrewspyView from '@/views/IntBrewspyView.vue'
 import IntBarhelperView from '@/views/IntBarhelperView.vue'
-import IntBrewloggerView from '@/views/IntBrewloggerView.vue'
+import IntBrewgraphView from '@/views/IntBrewgraphView.vue'
 import AboutView from '@/views/AboutView.vue'
 import BackupView from '@/views/BackupView.vue'
 import FirmwareView from '@/views/FirmwareView.vue'
@@ -67,9 +69,19 @@ const routes = [
     component: DeviceHardwareView
   },
   {
+    path: '/device/sensor',
+    name: 'device-sensor',
+    component: DeviceSensorView
+  },
+  {
     path: '/device/calibration',
     name: 'device-calibration',
     component: DeviceCalibrationView
+  },
+  {
+    path: '/device/scaletest',
+    name: 'device-scaletest',
+    component: DeviceScaleTestView
   },
   {
     path: '/device/statistics',
@@ -137,9 +149,9 @@ const routes = [
     component: IntBarhelperView
   },
   {
-    path: '/integration/brewlogger',
-    name: 'integration-brewlogger',
-    component: IntBrewloggerView
+    path: '/integration/brewgraph',
+    name: 'integration-brewgraph',
+    component: IntBrewgraphView
   },
   {
     path: '/other/support',
@@ -208,9 +220,17 @@ const items = ref([
         path: '/device/hardware'
       },*/
       {
+        label: 'Sensor',
+        path: '/device/sensor'
+      },
+      {
         label: 'Calibration',
         badge: badge.deviceCalibrationBadge,
         path: '/device/calibration'
+      },
+      {
+        label: 'Scale test',
+        path: '/device/scaletest'
       },
       {
         label: 'Events',
@@ -256,12 +276,12 @@ const items = ref([
         path: '/integration/homeassistant'
       },
       {
-        label: 'Brewfather',
-        path: '/integration/brewfather'
+        label: 'BrewGraph',
+        path: '/integration/brewgraph'
       },
       {
-        label: 'Brewlogger',
-        path: '/integration/brewlogger'
+        label: 'Brewfather',
+        path: '/integration/brewfather'
       },
       {
         label: 'Brewspy',

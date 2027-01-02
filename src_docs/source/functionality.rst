@@ -45,20 +45,27 @@ KegMon is a comprehensive keg monitoring system designed for homebrewers, provid
 
 * **Home Assistant Integration**
 
-  Seamlessly integrates with Home Assistant for automated data export, allowing users to view current beer selections, last pour details, remaining volume, and other metrics within their smart home dashboard.
+  Publishes scale readings and state transitions over MQTT, including entering
+  the pouring state and other supported state events. Configure the broker
+  under **Integrations → Home Assistant**.
 
 * **BrewSpy Integration**
 
   Connects to BrewSpy to fetch and import brew data, automatically updating keg levels and beer information when batches are changed or new brews are added.
 
-* **BrewLogger and Barhelper Integrations**
+* **Barhelper Integration**
 
-  Sends keg and pour information to the configured BrewLogger endpoint and can
-  publish keg information to configured Barhelper monitors.
+  Publishes keg information to configured Barhelper monitors.
+
+* **BrewGraph Integration**
+
+  Sends per-keg volume and pour updates to BrewGraph and can fetch beer
+  metadata for the tap list. Configure the base URL and a token for each scale.
 
 * **Brewfather Integration**
 
-  Pulls data from Brewfather on recent brews, simplifying the import of batch details, recipes, and gravity readings for streamlined setup and tracking.
+  Fetches recent brews for selection and beer metadata import. Available data
+  depends on the Brewfather response and configured credentials.
 
 * **Easy Software Updates**
 
@@ -69,10 +76,17 @@ KegMon is a comprehensive keg monitoring system designed for homebrewers, provid
   Supports DS18B20 sensors on the shared OneWire bus. A sensor ID can be
   assigned to each tap for per-keg temperature display and integrations.
 
+* **Gas Line Pressure Sensor**
+
+  Optional XIDIBEI XDB401 pressure sensor on the extension connector. The
+  pressure is read every 30 seconds, shown on the index page, available in
+  ``/api/status`` and sent to InfluxDB. The zero point is set with the
+  *Calibrate zero* button on the Sensor page.
+
 * **Backup and Restore of Settings**
 
   Allows full backup and restore of device configurations as JSON files, useful for recovery from hardware issues or replicating setups across multiple devices by editing the "id" fields to match each unit's unique ID (available on the index page).
 
 * **Unit Preferences**
 
-  Flexible unit selection for temperature (Celsius or Fahrenheit), weight (kg or lbs), and volume (cl, UK fl. oz, or US fl. oz), with all internal calculations using metric units (Celsius, kg, cl) and automatic conversion for display.
+  Flexible unit selection for temperature (Celsius or Fahrenheit), weight (kg or lbs), and volume (cl, UK fl. oz, or US fl. oz), and pressure (kPa, bar, or PSI), with all internal calculations using metric units (Celsius, kg, cl, kPa) and automatic conversion for display.

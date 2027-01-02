@@ -19,8 +19,15 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  *
  */
+#include <esp_system.h>
+
 #include <algorithm>
 #include <changedetection.hpp>
+#include <event_policy.hpp>
+
+// A large increase must hold this long before it is a weight added to the scale
+// (longest jolt seen: ~3 s, filtered ~2 s above the limit)
+static constexpr uint64_t LARGE_INCREASE_CONFIRM_MS = 8000;
 
 // Helper function to convert ChangeDetectionEventType to human-readable display name (for UI/logging)
 const char* getEventTypeDisplayName(ChangeDetectionEventType eventType) {
@@ -55,6 +62,14 @@ const char* getEventTypeDisplayName(ChangeDetectionEventType eventType) {
       return "Calibration needed";
     case ChangeDetectionEventType::CALIBRATION_COMPLETE:
       return "Calibration complete";
+    case ChangeDetectionEventType::HARDWARE_DISABLED:
+      return "Hardware disabled";
+    case ChangeDetectionEventType::POUR_CANCELLED:
+      return "Pour cancelled";
+    case ChangeDetectionEventType::PERIODIC_STATUS:
+      return "Periodic status";
+    case ChangeDetectionEventType::COMMON_DISTURBANCE:
+      return "Common disturbance";
     default:
       return "Unknown";
   }
@@ -100,6 +115,14 @@ size_t ChangeDetectionEventQueue::count() const {
   return result;
 }
 
+// A window slope steeper than this (kg/s) means the weight is still clearly
+// falling: slower than a pour, faster than the thermal ramps seen in the field
+// (about -0.002 kg/s) and well above sensor noise.
+static constexpr float STILL_FALLING_SLOPE = -0.0035f;
+
+// A pour can only start once the weight is this far (kg) below the baseline.
+static constexpr float POUR_START_MIN_DROP = 0.02f;
+
 bool ChangeDetection::isWeightValid(float weight, UnitIndex idx) const {
   float minValidWeight = -0.1f;  // Allow -100g tolerance for Kalman filter noise
   float maxValidWeight = myConfig.getBeerVolumeToWeight(idx) * 1.1f;  // Allow +10% tolerance for sensor overshoot
@@ -132,11 +155,20 @@ void ChangeDetection::transitionState(UnitIndex idx,
                                       uint64_t timestampMs) {
   ChangeDetectionInstance& scale = _scales[static_cast<int>(idx)];
   if (scale.state != newState) {
+    // A new pour, keg change or error ends the wait: publish what was held back
+    // (a new Pouring is decided at its trigger: it may continue the held pour)
+    if (scale.heldPour.active && newState != ChangeDetectionState::Stable &&
+        newState != ChangeDetectionState::Settling &&
+        newState != ChangeDetectionState::Pouring) {
+      releaseHeldPour(idx);
+    }
+
     // Capture old state before changing
     ChangeDetectionState oldState = scale.state;
     
     // Record state change statistics
     uint64_t durationInCurrentState = timestampMs - scale.stateEntryTimeMs;
+    scale.lastStateDurationMs = durationInCurrentState;
     _stats.recordStateChange(
         static_cast<int>(idx), static_cast<int>(scale.state),
         static_cast<int>(newState), durationInCurrentState);
@@ -183,22 +215,49 @@ void ChangeDetection::transitionState(UnitIndex idx,
   }
 }
 
+void ChangeDetection::fillDiag(ChangeDetectionEvent& event,
+                               const ChangeDetectionInstance& scale,
+                               const char* reason) const {
+  event.diag.weightKg = scale.lastWeight;
+  event.diag.baselineKg = scale.stableWeight;
+  event.diag.slopeTrigger = scale.lastInstantSlope;
+  event.diag.slopePeak = scale.slopePeak;
+  event.diag.slopeAvg = scale.secondarySlopeReadings > 0
+                            ? scale.secondaryAccumulatedSlope /
+                                  scale.secondarySlopeReadings
+                            : 0.0f;
+  event.diag.rawKg = scale.lastRawKg;
+  event.diag.signalQualityPercent = scale.signalQualityPercent;
+  event.diag.reason = reason;
+  event.diag.deltaKg = event.diag.weightKg - event.diag.baselineKg;
+}
+
 void ChangeDetection::fireEvent(UnitIndex idx,
                                 ChangeDetectionEventType eventType,
-                                uint64_t timestampMs) {
-  const ChangeDetectionInstance& scale = _scales[static_cast<int>(idx)];
+                                uint64_t timestampMs, const char* reason) {
+  ChangeDetectionInstance& scale = _scales[static_cast<int>(idx)];
   ChangeDetectionEvent event;
   event.type = eventType;
   event.unitIndex = idx;
   event.timestampMs = timestampMs;
+  fillDiag(event, scale, reason);
 
   WeightVolumeConverter converter(idx);
 
   switch (eventType) {
     case ChangeDetectionEventType::STABLE_LEVEL: {
       event.stable.stableWeightKg = scale.stableWeight;
-      event.stable.durationMs = timestampMs - scale.stateEntryTimeMs;
-      float stableVolume = converter.weightToVolume(scale.stableWeight);
+      event.stable.durationMs = scale.lastStateDurationMs;
+      // Delta is measured against the previous STABLE_LEVEL, i.e. how much the
+      // level moved while the state machine was away from Stable
+      event.diag.weightKg = scale.stableWeight;
+      event.diag.baselineKg = scale.hasLastStableLogged ? scale.lastStableLogged
+                                                         : scale.stableWeight;
+      event.diag.deltaKg = event.diag.weightKg - event.diag.baselineKg;
+      scale.lastStableLogged = scale.stableWeight;
+      scale.hasLastStableLogged = true;
+      float stableVolume = converter.weightToVolume(
+          scale.stableWeight - myConfig.getKegWeight(idx));
       Log.notice(F("CHGD: Scale STABLE_LEVEL - weight: %F kg, volume: %F L, duration: %d ms [%d]." CR),
                  event.stable.stableWeightKg, stableVolume, event.stable.durationMs, static_cast<int>(idx));
       break;
@@ -218,7 +277,7 @@ void ChangeDetection::fireEvent(UnitIndex idx,
       event.pour.pourWeightKg = scale.prePourWeight - scale.stableWeight;
       event.pour.pourVolumeL =
           converter.weightToVolume(event.pour.pourWeightKg);
-      event.pour.durationMs = timestampMs - scale.stateEntryTimeMs;
+      event.pour.durationMs = scale.lastStateDurationMs;
       event.pour.averageSlopeKgSec = getAverageSlope(idx);
       Log.notice(F("CHGD: Scale POUR_COMPLETED - pre: %F kg, post: %F kg, volume: %F L, duration: %d ms [%d]." CR),
                  event.pour.prePourWeightKg, event.pour.postPourWeightKg,
@@ -233,6 +292,9 @@ void ChangeDetection::fireEvent(UnitIndex idx,
     case ChangeDetectionEventType::KEG_REMOVED: {
       event.weight.previousWeightKg = scale.previousWeight;
       event.weight.currentWeightKg = scale.stableWeight;
+      event.diag.weightKg = scale.stableWeight;
+      event.diag.baselineKg = scale.previousWeight;
+      event.diag.deltaKg = event.diag.weightKg - event.diag.baselineKg;
       Log.notice(F("CHGD: Scale KEG_REMOVED - previous: %F kg, current: %F kg [%d]." CR),
                  event.weight.previousWeightKg, event.weight.currentWeightKg, static_cast<int>(idx));
       break;
@@ -241,6 +303,9 @@ void ChangeDetection::fireEvent(UnitIndex idx,
     case ChangeDetectionEventType::KEG_REPLACED: {
       event.weight.previousWeightKg = scale.previousWeight;
       event.weight.currentWeightKg = scale.stableWeight;
+      event.diag.weightKg = scale.stableWeight;
+      event.diag.baselineKg = scale.previousWeight;
+      event.diag.deltaKg = event.diag.weightKg - event.diag.baselineKg;
       Log.notice(F("CHGD: Scale KEG_REPLACED - previous: %F kg, current: %F kg [%d]." CR),
                  event.weight.previousWeightKg, event.weight.currentWeightKg, static_cast<int>(idx));
 
@@ -274,6 +339,9 @@ void ChangeDetection::fireEvent(UnitIndex idx,
 
     case ChangeDetectionEventType::KEG_ABSENT_TIMEOUT: {
       uint64_t timeInState = timestampMs - scale.stateEntryTimeMs;
+      // Number of 30 s periods the keg has been absent (events are thinned
+      // out the longer the keg stays away, see the KegAbsent state)
+      event.diag.repeatCount = static_cast<uint16_t>(timeInState / 30000U);
       Log.notice(F("CHGD: Scale KEG_ABSENT_TIMEOUT - keg absent for %d ms [%d]." CR), static_cast<int>(timeInState), static_cast<int>(idx));
       break;
     }
@@ -395,6 +463,10 @@ float ChangeDetection::calculateDualFilterSlope(UnitIndex idx,
     float secondaryWeightDelta = secondaryValue - scale.secondaryPreviousValue;
     float secondarySlope = secondaryWeightDelta / (timeDeltaMs / 1000.0f);  // kg/sec
 
+    // Keep the instantaneous slope and the steepest drop for the event log
+    scale.lastInstantSlope = secondarySlope;
+    if (secondarySlope < scale.slopePeak) scale.slopePeak = secondarySlope;
+
     // Accumulate both
     scale.primaryAccumulatedSlope += primarySlope;
     scale.primarySlopeReadings++;
@@ -419,19 +491,14 @@ float ChangeDetection::calculateDualFilterSlope(UnitIndex idx,
 bool ChangeDetection::isPourDetected(UnitIndex idx) const {
   const ChangeDetectionInstance& scale = _scales[static_cast<int>(idx)];
 
-  // Require at least 3 readings in the fast filter to avoid false detection on reset
-  if (scale.secondarySlopeReadings >= 3) {
-    float secondaryAvgSlope = scale.secondaryAccumulatedSlope / scale.secondarySlopeReadings;
-    
-    // Trigger pour if fast filter detects slope exceeding threshold
-    // Must also be within realistic pour flow rate bounds
-    bool secondaryInRange = (secondaryAvgSlope >= _minPourSlope && secondaryAvgSlope <= _maxPourSlope);
-    bool secondaryPourDetected = (secondaryAvgSlope < _pourSlopeThreshold && secondaryInRange);
-    
-    return secondaryPourDetected;
-  }
-
-  return false;
+  // Slope over the last few seconds (not since Stable began): a pour is
+  // detected whenever the weight is currently falling at a realistic flow rate.
+  // The window reports nothing until it is mostly filled, which avoids false
+  // detection right after a reset.
+  float slope;
+  if (!scale.slopeWin.slope(slope)) return false;
+  return slope < _pourSlopeThreshold && slope >= _minPourSlope &&
+         slope <= _maxPourSlope;
 }
 
 void ChangeDetection::resetDualFilterSlope(UnitIndex idx) {
@@ -452,7 +519,19 @@ void ChangeDetection::resetDualFilterSlope(UnitIndex idx) {
   
   // Reset large increase counter
   scale.largeIncreaseReadings = 0;
-  
+  scale.largeIncreaseSinceMs = 0;
+
+  // Reset the sliding window and pour hit counter
+  scale.slopeWin.clear();
+  scale.slowFall.clear();
+  scale.pourHits = 0;
+  scale.driftRef.clear();
+  scale.startLevel.clear();
+
+  // Reset the diagnostic slope tracking
+  scale.lastInstantSlope = 0.0f;
+  scale.slopePeak = 0.0f;
+
   // Also reset the legacy slope tracking for backward compatibility
   scale.accumulatedSlope = 0.0f;
   scale.slopeReadings = 0;
@@ -494,11 +573,62 @@ void ChangeDetection::loadConfiguration() {
   _maxPourSlope = myConfig.getMaxPourSlope();
 }
 
+static const char* resetReasonName(esp_reset_reason_t reason) {
+  switch (reason) {
+    case ESP_RST_POWERON: return "POWERON";
+    case ESP_RST_EXT: return "EXT";
+    case ESP_RST_SW: return "SW";
+    case ESP_RST_PANIC: return "PANIC";
+    case ESP_RST_INT_WDT: return "INT_WDT";
+    case ESP_RST_TASK_WDT: return "TASK_WDT";
+    case ESP_RST_WDT: return "WDT";
+    case ESP_RST_DEEPSLEEP: return "DEEPSLEEP";
+    case ESP_RST_BROWNOUT: return "BROWNOUT";
+    case ESP_RST_SDIO: return "SDIO";
+    default: return "UNKNOWN";
+  }
+}
+
 void ChangeDetection::fireStartupEvent(uint64_t timestampMs) {
   ChangeDetectionEvent event;
   event.type = ChangeDetectionEventType::SYSTEM_STARTUP;
   event.unitIndex = UnitIndex(0);
   event.timestampMs = timestampMs;
+
+  // Reason holds "<reset reason>;<firmware version>" so a log can be matched
+  // to the firmware that wrote it. Static storage: only written once at boot.
+  static char startupReason[48];
+  snprintf(startupReason, sizeof(startupReason), "%s;%s",
+           resetReasonName(esp_reset_reason()), CFG_APPVER);
+  event.diag.reason = startupReason;
+  _eventQueue.push(event);
+}
+
+void ChangeDetection::firePourCancelled(UnitIndex idx, uint64_t timestampMs,
+                                        const char* reason) {
+  ChangeDetectionInstance& scale = _scales[static_cast<int>(idx)];
+  ChangeDetectionEvent event;
+  event.type = ChangeDetectionEventType::POUR_CANCELLED;
+  event.unitIndex = idx;
+  event.timestampMs = timestampMs;
+  fillDiag(event, scale, reason);
+
+  WeightVolumeConverter converter(idx);
+  event.pour.prePourWeightKg = scale.prePourWeight;
+  event.pour.postPourWeightKg = scale.lastWeight;  // Where the weight is now
+  event.pour.pourWeightKg = scale.prePourWeight - scale.lastWeight;
+  event.pour.pourVolumeL = converter.weightToVolume(event.pour.pourWeightKg);
+  event.pour.durationMs = timestampMs - scale.stateEntryTimeMs;
+  event.pour.averageSlopeKgSec = getAverageSlope(idx);
+  event.diag.baselineKg = scale.prePourWeight;
+  event.diag.deltaKg = event.diag.weightKg - event.diag.baselineKg;
+
+  Log.notice(F("CHGD: Scale POUR_CANCELLED - reason: %s, pre: %F kg, now: %F kg, duration: %d ms [%d]." CR),
+             reason, event.pour.prePourWeightKg, event.pour.postPourWeightKg,
+             static_cast<int>(event.pour.durationMs), static_cast<int>(idx));
+
+  scale.slopePeak = 0.0f;
+  scale.pourVolume = 0.0f;  // Do not leave a stale (even negative) volume in the status API
   _eventQueue.push(event);
 }
 
@@ -514,6 +644,8 @@ void ChangeDetection::fireInvalidWeightEvent(UnitIndex idx, float currentWeight,
   event.type = ChangeDetectionEventType::INVALID_WEIGHT;
   event.unitIndex = idx;
   event.timestampMs = timestampMs;
+  fillDiag(event, _scales[static_cast<int>(idx)], "WEIGHT_OUT_OF_RANGE");
+  event.diag.weightKg = currentWeight;
 
   _eventQueue.push(event);
 }
@@ -558,12 +690,18 @@ void ChangeDetection::fireMultiplePourEvents(
 
 // Constructs POUR_COMPLETED event and handles multi-pour splitting
 void ChangeDetection::firePourCompletedWithSplitting(UnitIndex idx,
-                                                     uint64_t timestampMs) {
-  const ChangeDetectionInstance& scale = _scales[static_cast<int>(idx)];
+                                                     uint64_t timestampMs,
+                                                     const char* reason) {
+  ChangeDetectionInstance& scale = _scales[static_cast<int>(idx)];
   ChangeDetectionEvent event;
   event.type = ChangeDetectionEventType::POUR_COMPLETED;
   event.unitIndex = idx;
   event.timestampMs = timestampMs;
+  fillDiag(event, scale, reason);
+  // Delta of the whole pour: settled weight vs the weight before the pour
+  event.diag.weightKg = scale.stableWeight;
+  event.diag.baselineKg = scale.prePourWeight;
+  event.diag.deltaKg = event.diag.weightKg - event.diag.baselineKg;
 
   WeightVolumeConverter converter(idx);
 
@@ -571,11 +709,66 @@ void ChangeDetection::firePourCompletedWithSplitting(UnitIndex idx,
   event.pour.postPourWeightKg = scale.stableWeight;
   event.pour.pourWeightKg = scale.prePourWeight - scale.stableWeight;
   event.pour.pourVolumeL = converter.weightToVolume(event.pour.pourWeightKg);
-  event.pour.durationMs = timestampMs - scale.stateEntryTimeMs;
+  event.pour.durationMs = scale.lastStateDurationMs;
   event.pour.averageSlopeKgSec = getAverageSlope(idx);
 
-  // Use the multi-pour splitting logic
-  fireMultiplePourEvents(idx, event, timestampMs);
+  // A held pour that this one continues (see the Stable->Pouring trigger)
+  // is merged: same start level, total duration. prePourWeight was already
+  // set from it, so only the duration needs adding.
+  if (scale.heldPour.active) {
+    event.pour.durationMs = scale.heldPour.event.pour.durationMs +
+                            (timestampMs - scale.heldPour.sinceMs);
+    Log.notice(F("CHGD: Pour continues the held pour, merged into %F L [%d]." CR),
+               event.pour.pourVolumeL, static_cast<int>(idx));
+  }
+
+  // Hold the pour back instead of publishing it right away: a fridge swing
+  // looks like a pour and cannot be retracted from the external services.
+  // updateHeldPour() releases or drops it once the weight has settled.
+  scale.heldPour.active = true;
+  scale.heldPour.sinceMs = timestampMs;
+  scale.heldPour.baselineBefore = scale.pourBaseline;
+  scale.heldPour.event = event;
+
+  scale.slopePeak = 0.0f;
+}
+
+// Publish the held pour (split into glasses, recorded in the statistics)
+void ChangeDetection::releaseHeldPour(UnitIndex idx) {
+  ChangeDetectionInstance& scale = _scales[static_cast<int>(idx)];
+  if (!scale.heldPour.active) return;
+  scale.heldPour.active = false;
+  const ChangeDetectionEvent held = scale.heldPour.event;
+  fireMultiplePourEvents(idx, held, held.timestampMs);
+}
+
+// The weight is back where it was before the pour: a thermal swing, not a pour
+void ChangeDetection::cancelHeldPour(UnitIndex idx, uint64_t timestampMs) {
+  ChangeDetectionInstance& scale = _scales[static_cast<int>(idx)];
+  if (!scale.heldPour.active) return;
+  scale.heldPour.active = false;
+  ChangeDetectionEvent event = scale.heldPour.event;
+  event.type = ChangeDetectionEventType::POUR_CANCELLED;
+  event.timestampMs = timestampMs;
+  event.diag.reason = "THERMAL_RETURN";
+  Log.notice(F("CHGD: Held pour dropped - weight %F kg is back at the pre-pour level %F kg, was %F L [%d]." CR),
+             scale.lastWeight, scale.heldPour.baselineBefore,
+             event.pour.pourVolumeL, static_cast<int>(idx));
+  _eventQueue.push(event);
+}
+
+void ChangeDetection::updateHeldPour(UnitIndex idx, uint64_t timestampMs) {
+  ChangeDetectionInstance& scale = _scales[static_cast<int>(idx)];
+  if (!scale.heldPour.active) return;
+  float slope = 0.0f;
+  const bool calm = scale.slopeWin.slope(slope) && fabsf(slope) < 0.002f;
+  switch (HeldPourRules::decide(scale.heldPour.baselineBefore, scale.lastWeight, calm,
+                                timestampMs - scale.heldPour.sinceMs,
+                                _levelDecreaseThreshold)) {
+    case HeldPourDecision::Release: releaseHeldPour(idx); break;
+    case HeldPourDecision::Cancel: cancelHeldPour(idx, timestampMs); break;
+    case HeldPourDecision::Wait: break;
+  }
 }
 
 void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
@@ -590,6 +783,28 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
   float currentWeight = result.getFilterValue(_stabilityFilter);
   float pourDetectionWeight = result.getFilterValue(_pourDetectionFilter);
 
+  // Keep the latest readings for the troubleshooting data in the event log
+  scale.lastWeight = currentWeight;
+  scale.lastRawKg = result.raw;
+  scale.slopeWin.push(currentWeight, timestampMs);
+  scale.slowFall.push(currentWeight, timestampMs);
+
+  // Several scales disturbed at the same moment (they share one plate): log it
+  // for every scale involved; pour starts are held off while it lasts.
+  const uint8_t disturbed = _disturbance.update(static_cast<int>(idx), result.raw,
+                                                currentWeight, timestampMs);
+  if (disturbed != 0) {
+    Log.notice(F("CHGD: Common disturbance on scales 0x%x, pour start held off %d ms [%d]." CR),
+               disturbed, static_cast<int>(DisturbanceGuard::HOLDOFF_MS),
+               static_cast<int>(idx));
+    for (int i = 0; i < MAX_SCALES; i++) {
+      if (disturbed & (1U << i)) {
+        fireEvent(UnitIndex(i), ChangeDetectionEventType::COMMON_DISTURBANCE,
+                  timestampMs, "COMMON_MODE");
+      }
+    }
+  }
+
   // CALIBRATION CHECK: Use scaleFactor == 0.0f (FACTOR_UNCALIBRATED) to
   // identify uncalibrated scales
   // PRIORITY: HIGHEST - Cannot process readings without calibration
@@ -599,7 +814,8 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
     if (scale.state != ChangeDetectionState::CalibrationNeeded) {
       transitionState(idx, ChangeDetectionState::CalibrationNeeded,
                       timestampMs);
-      fireEvent(idx, ChangeDetectionEventType::CALIBRATION_NEEDED, timestampMs);
+      fireEvent(idx, ChangeDetectionEventType::CALIBRATION_NEEDED, timestampMs,
+                "SCALE_FACTOR_ZERO");
     }
     return;  // Skip normal state machine until calibration is complete
   }
@@ -611,6 +827,22 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
       transitionState(idx, ChangeDetectionState::LoadCellError, timestampMs);
       // Event is already fired by updateSignalQuality() on first error
     }
+  }
+
+  // Hourly snapshot of a settled scale; the baseline column is the last stable
+  // level, so DeltaKg shows how far the weight has drifted since.
+  if (scale.state == ChangeDetectionState::Stable &&
+      periodicStatusDue(scale.lastPeriodicStatusMs, timestampMs)) {
+    scale.lastPeriodicStatusMs = timestampMs;
+    fireEvent(idx, ChangeDetectionEventType::PERIODIC_STATUS, timestampMs,
+              "HOURLY");
+  }
+
+  // A held back pour is published, or dropped if the weight swung back. Other
+  // states publish it on the state change (transitionState).
+  if (scale.heldPour.active && (scale.state == ChangeDetectionState::Stable ||
+                                scale.state == ChangeDetectionState::Settling)) {
+    updateHeldPour(idx, timestampMs);
   }
 
   // Update state machine
@@ -625,10 +857,11 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         scale.previousWeight = 0.0f;
         scale.stableWeight = currentWeight;
         transitionState(idx, ChangeDetectionState::KegAbsent, timestampMs);
-        fireEvent(idx, ChangeDetectionEventType::KEG_REMOVED, timestampMs);
+        fireEvent(idx, ChangeDetectionEventType::KEG_REMOVED, timestampMs, "WEIGHT_BELOW_THRESHOLD");
       } else {
         transitionState(idx, ChangeDetectionState::Settling, timestampMs);
-        fireEvent(idx, ChangeDetectionEventType::SETTLING_STARTED, timestampMs);
+        fireEvent(idx, ChangeDetectionEventType::SETTLING_STARTED, timestampMs,
+                  "INIT");
       }
       break;
 
@@ -640,18 +873,22 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         scale.previousWeight = scale.stableWeight;
         scale.stableWeight = currentWeight;
         transitionState(idx, ChangeDetectionState::KegAbsent, timestampMs);
-        fireEvent(idx, ChangeDetectionEventType::KEG_REMOVED, timestampMs);
+        fireEvent(idx, ChangeDetectionEventType::KEG_REMOVED, timestampMs, "WEIGHT_BELOW_THRESHOLD");
       } else {
         // In Settling, simply wait for weight to stabilize
         // The stableWeight will be set to currentWeight when transitioning to Stable
         // IMPORTANT: Calculate slope on the STABLE filter (Kalman), not the fast filter
         // The stable filter has the most meaningful slope for determining true convergence
         calculateSlope(idx, currentWeight, timestampMs);
-        float recentSlope = getAverageSlope(idx);
-        // STRICTER threshold: avgSlope > -minPourSlope/100 (~0.0015 kg/s)
-        // This is 10x stricter than before to ensure filters have truly reached steady state
-        // Raw sensor fluctuation is ±0.001-0.002 kg, Kalman needs time to settle
-        bool isNearZeroSlope = (recentSlope > _minPourSlope / 100.0f);  // Extremely small slope (> -0.0015)
+        // Slope over the last few seconds; the cumulative average (fallback while
+        // the window fills) keeps remembering the change that started the settling.
+        float recentSlope;
+        const bool windowValid = scale.slopeWin.slope(recentSlope);
+        if (!windowValid) recentSlope = getAverageSlope(idx);
+        // STRICTER threshold: |slope| < -minPourSlope/100 (~0.0015 kg/s)
+        // Raw sensor fluctuation is ±0.001-0.002 kg, Kalman needs time to settle.
+        // Symmetric: a weight that is still rising (bump, keg being handled) is not settled.
+        bool isNearZeroSlope = (fabsf(recentSlope) < -_minPourSlope / 100.0f);
         
         // CRITICAL: Track sustained stability, not just one-time check
         // If slope exceeds threshold, reset the stability timer
@@ -667,20 +904,27 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         // Check extended timeout as fallback (still within stability window)
         const uint64_t extendedStabilizationMs = _levelStabilizationDurationMs * 5;
         bool timeoutReached = timeInState >= extendedStabilizationMs;
-        bool timeoutStabilized = timeoutReached && isWithinStabilityWindow(currentWeight, currentWeight);
-        
+        // Do not lock a baseline on the timeout while the weight is still clearly
+        // falling (a trickle after a bump): that would drop the rest of the pour.
+        // Wait up to twice the timeout.
+        const bool stillFalling = windowValid && recentSlope < STILL_FALLING_SLOPE &&
+                                  timeInState < extendedStabilizationMs * 2;
+        bool timeoutStabilized = timeoutReached && !stillFalling &&
+                                 isWithinStabilityWindow(currentWeight, currentWeight);
+
         if (isSustainedlyStable || timeoutStabilized) {
           // Weight has settled - transition to Stable and set the baseline
           Log.notice(
-              F("CD: Weight stabilized after change - settling at %F kg, "
+              F("CD  : Weight stabilized after change - settling at %F kg, "
                 "slope: %F kg/s, method: %s" CR),
               currentWeight, recentSlope,
               isSustainedlyStable ? "sustained_slope" : (timeoutReached ? "timeout" : "stability window"));
           
           scale.stableWeight = currentWeight;  // Set baseline when entering Stable
           transitionState(idx, ChangeDetectionState::Stable, timestampMs);
-          fireEvent(idx, ChangeDetectionEventType::STABLE_LEVEL, timestampMs);
-          
+          fireEvent(idx, ChangeDetectionEventType::STABLE_LEVEL, timestampMs,
+                    isSustainedlyStable ? "SLOPE_STABLE" : "STABLE_TIMEOUT");
+
           resetDualFilterSlope(idx);
         }
         // Otherwise: still settling - just keep waiting
@@ -688,6 +932,15 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
       break;
 
     case ChangeDetectionState::Stable: {
+      // The level the weight has drifted to (fridge cycle, 0.2-0.4 kg), not the
+      // possibly hours old stableWeight. A jolt when a pour starts (+0.15 kg for
+      // a few seconds) on top of a drifted-up weight otherwise looks like a
+      // large increase (> 0.4 kg over the old baseline), and Settling then
+      // swallows the pour (2026-12-19 20:09, 18 Dec 16:01).
+      const float driftLevel =
+          scale.driftRef.update(scale.stableWeight, currentWeight, timestampMs);
+      scale.startLevel.push(currentWeight,
+                            PourStartLevel::isCalm(result.raw, currentWeight), timestampMs);
       if (!isWeightValid(currentWeight, idx)) {
         transitionState(idx, ChangeDetectionState::InvalidWeight, timestampMs);
         fireInvalidWeightEvent(idx, currentWeight, timestampMs);
@@ -695,33 +948,44 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         scale.previousWeight = scale.stableWeight;
         scale.stableWeight = currentWeight;
         transitionState(idx, ChangeDetectionState::KegAbsent, timestampMs);
-        fireEvent(idx, ChangeDetectionEventType::KEG_REMOVED, timestampMs);
-      } else if (currentWeight >=
-                 scale.stableWeight + _levelIncreaseThreshold) {
+        fireEvent(idx, ChangeDetectionEventType::KEG_REMOVED, timestampMs, "WEIGHT_BELOW_THRESHOLD");
+      } else if (currentWeight >= driftLevel + _levelIncreaseThreshold) {
         // Large increase (> 0.4kg): weight added to scale, need to restabilize
-        // Require 3 consecutive readings to confirm weight addition (prevents sensor spikes)
-        scale.largeIncreaseReadings++;
+        // The increase must last: a jolt when a pour starts reads +0.15..0.6 kg
+        // for 2-4 s and then falls back, and must not change the stable level.
+        // A weight really added (keg put on) stays.
+        // Only calm readings count (as in the first kegmon: a reading is used
+        // when |raw - filtered| < 0.05 kg). While the raw value is still moving
+        // away from the filter, the reading neither counts nor resets the run.
+        const bool calm = DisturbanceGuard::isCalm(result.raw, currentWeight);
+        if (calm) {
+          if (scale.largeIncreaseReadings == 0) scale.largeIncreaseSinceMs = timestampMs;
+          scale.largeIncreaseReadings++;
+        }
         Log.verbose(
-            F("CD: STABLE - weight increase check: current=%F, stable=%F, delta=%F, readings=%d/3" CR),
-            currentWeight, scale.stableWeight, currentWeight - scale.stableWeight, scale.largeIncreaseReadings);
-        if (scale.largeIncreaseReadings >= 3) {
+            F("CD  : STABLE - weight increase check: current=%F, stable=%F, delta=%F, readings=%d, for %d ms, calm=%d" CR),
+            currentWeight, scale.stableWeight, currentWeight - scale.stableWeight, scale.largeIncreaseReadings,
+            static_cast<int>(timestampMs - scale.largeIncreaseSinceMs), calm);
+        if (calm && scale.largeIncreaseReadings >= 3 &&
+            timestampMs - scale.largeIncreaseSinceMs >= LARGE_INCREASE_CONFIRM_MS) {
           // Confirmed: 3+ consecutive readings show weight increase
           Log.notice(
-              F("CD: STABLE - large weight increase CONFIRMED (+%F kg, %d readings), entering SETTLING" CR),
+              F("CD  : STABLE - large weight increase CONFIRMED (+%F kg, %d readings), entering SETTLING" CR),
               currentWeight - scale.stableWeight, scale.largeIncreaseReadings);
           // Reset slope tracking before transition
           resetDualFilterSlope(idx);
           scale.prePourWeight = 0.0f;  // Clear any previous pour weight (this is a weight increase, not a pour)
-          Log.notice(F("CD: STABLE->SETTLING (weight increase). stableWeight=%F, prePourWeight cleared" CR), 
+          Log.notice(F("CD  : STABLE->SETTLING (weight increase). stableWeight=%F, prePourWeight cleared" CR), 
             scale.stableWeight);
           transitionState(idx, ChangeDetectionState::Settling, timestampMs);
-          fireEvent(idx, ChangeDetectionEventType::WEIGHT_CHANGE_DETECTED, timestampMs);
+          fireEvent(idx, ChangeDetectionEventType::WEIGHT_CHANGE_DETECTED,
+                    timestampMs, "LARGE_INCREASE");
         }
       } else {
         // Weight back to normal range - reset counter
         if (scale.largeIncreaseReadings > 0) {
           Log.verbose(
-              F("CD: STABLE - weight back to normal (current=%F, stable=%F), resetting increase counter from %d" CR),
+              F("CD  : STABLE - weight back to normal (current=%F, stable=%F), resetting increase counter from %d" CR),
               currentWeight, scale.stableWeight, scale.largeIncreaseReadings);
           scale.largeIncreaseReadings = 0;
         }
@@ -732,29 +996,68 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         
         // If weight is dropping with significant slope, enter POURING state
         // The exit criteria in POURING state will determine if it's a real pour
-        if (isPourDetected(idx)) {
+        // Two consecutive pour-like window slopes (filters out single spikes)
+        // The weight must also already be below the baseline: a weight sitting
+        // above the baseline (thermal swing, keg touched) that drops back toward
+        // it is not a pour. Real pours were 0.037-0.049 kg below the baseline at
+        // the trigger, false ones 0.05-0.12 kg above it.
+        // "Baseline" is the drift reference, not the (possibly hours old)
+        // stableWeight: the fridge cycle moves the weight 0.2-0.4 kg, and a pour
+        // starting from a drifted-up level must not wait to fall below the old
+        // baseline before it is detected (a half glass was lost that way).
+        const float pourRef = driftLevel;
+        const bool belowBaseline = currentWeight < pourRef - POUR_START_MIN_DROP;
+        const bool commonDisturbance = _disturbance.active(timestampMs);
+        scale.pourHits =
+            (!commonDisturbance && (isPourDetected(idx) || scale.slowFall.detected()) &&
+             belowBaseline)
+                ? scale.pourHits + 1
+                : 0;
+        if (scale.pourHits >= 2) {
           // Entering POURING state - slope indicates weight is dropping
           Log.notice(
-              F("CD: STABLE->POURING - weight drop detected: %F kg" CR),
+              F("CD  : STABLE->POURING - weight drop detected: %F kg" CR),
               rawWeightDrop);
-          scale.prePourWeight = scale.stableWeight;
+          scale.pourHits = 0;
+          // Level the pour started from: where the fall began, found by walking
+          // back from here. The drift reference lags a weight that is rising with
+          // the fridge cycle and made a 0.25 kg pour read 0.152 kg (2026-12-20).
+          scale.prePourWeight = scale.startLevel.level(pourRef);
+          scale.pourBaseline = scale.stableWeight;  // for the held-pour check
+          // Poured in rounds (foam): a new pour soon after a held one continues
+          // it, so both count as one pour measured from the first start level.
+          if (scale.heldPour.active) {
+            if (HeldPourRules::continues(timestampMs - scale.heldPour.sinceMs)) {
+              scale.prePourWeight = scale.heldPour.event.pour.prePourWeightKg;
+              scale.pourBaseline = scale.heldPour.baselineBefore;
+            } else {
+              releaseHeldPour(idx);
+            }
+          }
           // resetDualFilterSlope(idx); -- REMOVED: Continue slope tracking to catch unrealistic drops
           resetSlope(idx);  // Also reset regular slope to clear historical accumulation
           scale.pourVolume = 0.0f;
           transitionState(idx, ChangeDetectionState::Pouring, timestampMs);
-          fireEvent(idx, ChangeDetectionEventType::POURING, timestampMs);
+          fireEvent(idx, ChangeDetectionEventType::POURING, timestampMs,
+                    "SLOPE_TRIGGER");
         } else if (currentWeight <= scale.stableWeight - _levelDecreaseThreshold) {
           // Weight decrease detected but too slow for slope trigger
           // Require 3 consecutive readings to confirm (prevents sensor spikes)
-          scale.steepSlopeReadings++;
+          // Not while a common disturbance holds off pour starts: a pour that
+          // starts with a jolt on all scales is held off for as long as the jolt
+          // lasts (29 s on 2026-12-21), the weight falls 0.1 kg in the meantime
+          // and Settling would swallow the pour. Wait, the pour trigger decides
+          // when the hold-off ends.
+          scale.steepSlopeReadings = commonDisturbance ? 0 : scale.steepSlopeReadings + 1;
           if (scale.steepSlopeReadings >= 3) {
             Log.notice(
-                F("CD: STABLE - slow weight decrease CONFIRMED (-%F kg, %d readings), entering SETTLING" CR),
+                F("CD  : STABLE - slow weight decrease CONFIRMED (-%F kg, %d readings), entering SETTLING" CR),
                 scale.stableWeight - currentWeight, scale.steepSlopeReadings);
             // resetDualFilterSlope(idx); -- REMOVED: Continue slope tracking
             scale.prePourWeight = 0.0f;
             transitionState(idx, ChangeDetectionState::Settling, timestampMs);
-            fireEvent(idx, ChangeDetectionEventType::WEIGHT_CHANGE_DETECTED, timestampMs);
+            fireEvent(idx, ChangeDetectionEventType::WEIGHT_CHANGE_DETECTED,
+                      timestampMs, "SLOW_DECREASE");
             scale.steepSlopeReadings = 0;
           }
         } else if (isWithinStabilityWindow(currentWeight, scale.stableWeight)) {
@@ -771,13 +1074,16 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
 
     case ChangeDetectionState::Pouring: {
       if (!isWeightValid(currentWeight, idx)) {
+        firePourCancelled(idx, timestampMs, "INVALID_WEIGHT");
         transitionState(idx, ChangeDetectionState::InvalidWeight, timestampMs);
         fireInvalidWeightEvent(idx, currentWeight, timestampMs);
       } else if (isWeightAbsent(currentWeight)) {
+        firePourCancelled(idx, timestampMs, "KEG_REMOVED");
         scale.previousWeight = scale.stableWeight;
         scale.stableWeight = currentWeight;
         transitionState(idx, ChangeDetectionState::KegAbsent, timestampMs);
-        fireEvent(idx, ChangeDetectionEventType::KEG_REMOVED, timestampMs);
+        fireEvent(idx, ChangeDetectionEventType::KEG_REMOVED, timestampMs,
+                  "WEIGHT_BELOW_THRESHOLD");
       } else {
         // Calculate slope for pour detection (use dual filter)
         calculateDualFilterSlope(idx, result, timestampMs);
@@ -787,8 +1093,13 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         WeightVolumeConverter converter(idx);
         scale.pourVolume = converter.weightToVolume(currentWeightDrop);
 
-        float currentSlope = getAverageSlope(idx);
-        
+        // Slope over the last few seconds (cumulative average only while the
+        // window fills). A slow trickle after a bump keeps the pour open, and the
+        // pour ends when the weight has actually stopped moving.
+        float currentSlope;
+        const bool windowValid = scale.slopeWin.slope(currentSlope);
+        if (!windowValid) currentSlope = getAverageSlope(idx);
+
         // Check for unrealistically fast drop (slope steeper than max realistic pour rate)
         // This indicates item removal, not an actual pour - exit to SETTLING
         if (currentSlope < _minPourSlope) {
@@ -798,21 +1109,23 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
           if (scale.steepSlopeReadings >= 3) {
             // Confirmed: 3+ consecutive steep slope readings indicate weight removal
             Log.notice(
-                F("CD: POURING - unrealistic drop rate confirmed (%F kg/s < %F, %d readings), exiting to SETTLING (item removal)" CR),
+                F("CD  : POURING - unrealistic drop rate confirmed (%F kg/s < %F, %d readings), exiting to SETTLING (item removal)" CR),
                 currentSlope, _minPourSlope, scale.steepSlopeReadings);
+            firePourCancelled(idx, timestampMs, "UNREALISTIC_SLOPE");
             scale.prePourWeight = 0.0f;  // Clear pour tracking
             transitionState(idx, ChangeDetectionState::Settling, timestampMs);
-            fireEvent(idx, ChangeDetectionEventType::SETTLING_STARTED, timestampMs);
+            fireEvent(idx, ChangeDetectionEventType::SETTLING_STARTED,
+                      timestampMs, "UNREALISTIC_SLOPE");
           } else {
             Log.verbose(
-                F("CD: POURING - steep slope detected (%F kg/s), need %d more readings to confirm" CR),
+                F("CD  : POURING - steep slope detected (%F kg/s), need %d more readings to confirm" CR),
                 currentSlope, 3 - scale.steepSlopeReadings);
           }
         } else {
           // Slope back within normal range - reset counter
           if (scale.steepSlopeReadings > 0) {
             Log.verbose(
-                F("CD: POURING - slope normalized, resetting steep slope counter" CR));
+                F("CD  : POURING - slope normalized, resetting steep slope counter" CR));
             scale.steepSlopeReadings = 0;
           }
           
@@ -825,8 +1138,9 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
           // This ensures new level is stable and exact, and naturally captures multi-glass pours
           
           // Track sustained stability (like SETTLING does)
-          bool isNearZeroSlope = (currentSlope > _minPourSlope / 100.0f);  // Extremely small slope (> -0.0015)
-          
+          // Symmetric: a weight that is rising (bump) is not settled either
+          bool isNearZeroSlope = (fabsf(currentSlope) < -_minPourSlope / 100.0f);  // |slope| < 0.0015
+
           // If slope exceeds threshold, reset the stability timer
           if (!isNearZeroSlope) {
             scale.lastSlopeThresholdExceededMs = timestampMs;
@@ -849,43 +1163,58 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
               if (!isWeightAbsent(currentWeight)) {
                 scale.stableWeight = currentWeight;  // Lock new baseline (exact weight after full stabilization)
                 transitionState(idx, ChangeDetectionState::Stable, timestampMs);
-                firePourCompletedWithSplitting(idx, timestampMs);
-                Log.verbose(F("CD: POURING->STABLE transition. stableWeight now=%F (after full stabilization), prePourWeight cleared" CR), scale.stableWeight);
+                firePourCompletedWithSplitting(
+                    idx, timestampMs,
+                    isSustainedlyStable ? "SLOPE_STABLE" : "STABLE_TIMEOUT");
+                Log.verbose(F("CD  : POURING->STABLE transition. stableWeight now=%F (after full stabilization), prePourWeight cleared" CR), scale.stableWeight);
                 scale.prePourWeight = 0.0f;  // Clear pour tracking
               } else {
                 // Keg removed during pour
+                firePourCancelled(idx, timestampMs, "KEG_REMOVED");
                 scale.previousWeight = scale.stableWeight;
                 scale.stableWeight = currentWeight;
                 transitionState(idx, ChangeDetectionState::KegAbsent, timestampMs);
-                fireEvent(idx, ChangeDetectionEventType::KEG_REMOVED, timestampMs);
+                fireEvent(idx, ChangeDetectionEventType::KEG_REMOVED,
+                          timestampMs, "WEIGHT_BELOW_THRESHOLD");
                 scale.prePourWeight = 0.0f;  // Clear pour tracking
               }
+            } else if (timeInState < _pourDurationMs) {
+              // Calm, but the weight is not (yet) below the pre-pour level: most
+              // likely a bump during the pour. Keep waiting, the pour timeout
+              // decides if it was a pour at all.
             } else {
               // Weight drop too small - not a real pour, return to STABLE
               Log.notice(
-                  F("CD: POURING->STABLE - drop too small (%F kg < %F threshold), not a pour" CR),
+                  F("CD  : POURING->STABLE - drop too small (%F kg < %F threshold), not a pour" CR),
                   currentWeightDrop, _levelDecreaseThreshold);
+              firePourCancelled(idx, timestampMs, "DROP_TOO_SMALL");
               scale.stableWeight = currentWeight;  // Accept new baseline
               transitionState(idx, ChangeDetectionState::Stable, timestampMs);
-              fireEvent(idx, ChangeDetectionEventType::STABLE_LEVEL, timestampMs);
+              fireEvent(idx, ChangeDetectionEventType::STABLE_LEVEL, timestampMs,
+                        "POUR_CANCELLED");
               scale.prePourWeight = 0.0f;  // Clear pour tracking
             }
           }
           // else: slope positive but not stabilized long enough - keep waiting for stability
-          } else if (timeInState >= _pourDurationMs) {
-          // Pour timeout - still dropping but time exceeded
+          } else if (timeInState >= _pourDurationMs &&
+                     (!(windowValid && currentSlope < STILL_FALLING_SLOPE) ||
+                      timeInState >= _pourDurationMs * 2)) {
+          // Pour timeout - still dropping but time exceeded (a clearly falling
+          // weight, e.g. a slow trickle, gets up to twice the time)
           // Lock baseline and go to STABLE
           if (!isWeightAbsent(currentWeight)) {
             scale.stableWeight = currentWeight;  // Lock baseline at timeout
             transitionState(idx, ChangeDetectionState::Stable, timestampMs);
-            firePourCompletedWithSplitting(idx, timestampMs);
+            firePourCompletedWithSplitting(idx, timestampMs, "POUR_TIMEOUT");
             scale.prePourWeight = 0.0f;  // Clear pour tracking
           } else {
             // Keg removed during pour
+            firePourCancelled(idx, timestampMs, "KEG_REMOVED");
             scale.previousWeight = scale.stableWeight;
             scale.stableWeight = currentWeight;
             transitionState(idx, ChangeDetectionState::KegAbsent, timestampMs);
-            fireEvent(idx, ChangeDetectionEventType::KEG_REMOVED, timestampMs);
+            fireEvent(idx, ChangeDetectionEventType::KEG_REMOVED, timestampMs,
+                      "WEIGHT_BELOW_THRESHOLD");
             scale.prePourWeight = 0.0f;  // Clear pour tracking
           }
         }
@@ -900,18 +1229,23 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         scale.previousWeight = scale.stableWeight;
         scale.stableWeight = currentWeight;
         transitionState(idx, ChangeDetectionState::ReplacingKeg, timestampMs);
-        fireEvent(idx, ChangeDetectionEventType::KEG_REPLACED, timestampMs);
+        fireEvent(idx, ChangeDetectionEventType::KEG_REPLACED, timestampMs,
+                  "WEIGHT_PRESENT");
       } else {
         // Fire KEG_ABSENT_TIMEOUT every 30-second boundary while keg is absent
         uint64_t timeInState = timestampMs - scale.stateEntryTimeMs;
         uint64_t seconds = timeInState / 1000;
         
-        // Fire event if we just crossed a 30-second boundary
-        // (seconds is now at 30, 60, 90, etc. and was not before)
+        // Fire event when crossing a 30-second boundary, thinned out the longer
+        // the keg stays away so an empty scale does not flood the event log:
+        // periods 1,2,4,8,16 (30 s .. 8 min), then every 20 periods (10 min).
+        // The event carries the period count in diag.repeatCount.
         static uint64_t lastAbsentTimeoutSeconds[MAX_SCALES] = {0};
-        if (seconds > 0 && seconds % 30 == 0 && lastAbsentTimeoutSeconds[static_cast<int>(idx)] != seconds) {
+        if (seconds % 30 == 0 && kegAbsentTimeoutDue(seconds / 30) &&
+            lastAbsentTimeoutSeconds[static_cast<int>(idx)] != seconds) {
           lastAbsentTimeoutSeconds[static_cast<int>(idx)] = seconds;
-          fireEvent(idx, ChangeDetectionEventType::KEG_ABSENT_TIMEOUT, timestampMs);
+          fireEvent(idx, ChangeDetectionEventType::KEG_ABSENT_TIMEOUT,
+                    timestampMs, "KEG_ABSENT");
         }
       }
       break;
@@ -922,12 +1256,13 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         scale.previousWeight = scale.stableWeight;
         scale.stableWeight = currentWeight;
         transitionState(idx, ChangeDetectionState::KegAbsent, timestampMs);
-        fireEvent(idx, ChangeDetectionEventType::KEG_REMOVED, timestampMs);
+        fireEvent(idx, ChangeDetectionEventType::KEG_REMOVED, timestampMs,
+                  "WEIGHT_BELOW_THRESHOLD");
       } else if (isWithinStabilityWindow(currentWeight, scale.stableWeight)) {
         if (timeInState >= _kegReplacementDurationMs) {
           transitionState(idx, ChangeDetectionState::Stable, timestampMs);
           fireEvent(idx, ChangeDetectionEventType::STABLE_LEVEL,
-                    timestampMs);
+                    timestampMs, "KEG_REPLACEMENT_SETTLED");
           resetDualFilterSlope(idx);
         }
       } else {
@@ -940,7 +1275,8 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
     case ChangeDetectionState::InvalidWeight: {
       if (isWeightValid(currentWeight, idx)) {
         transitionState(idx, ChangeDetectionState::Settling, timestampMs);
-        fireEvent(idx, ChangeDetectionEventType::SENSOR_RECOVERED, timestampMs);
+        fireEvent(idx, ChangeDetectionEventType::SENSOR_RECOVERED, timestampMs,
+                  "WEIGHT_VALID");
       }
       break;
     }
@@ -952,7 +1288,8 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
       // Stable
       if (myConfig.getScaleFactor(idx) != 0.0f) {
         transitionState(idx, ChangeDetectionState::Idle, timestampMs);
-        fireEvent(idx, ChangeDetectionEventType::CALIBRATION_COMPLETE, timestampMs);
+        fireEvent(idx, ChangeDetectionEventType::CALIBRATION_COMPLETE,
+                  timestampMs, "SCALE_FACTOR_SET");
       }
       break;
     }
@@ -964,7 +1301,7 @@ void ChangeDetection::update(UnitIndex idx, const ScaleReadingResult& result,
         // Signal recovered!
         // Transition to Settling to re-establish baseline
         transitionState(idx, ChangeDetectionState::Settling, timestampMs);
-        fireEvent(idx, ChangeDetectionEventType::LOAD_CELL_RECOVERED, timestampMs);
+        fireEvent(idx, ChangeDetectionEventType::LOAD_CELL_RECOVERED, timestampMs, "SIGNAL_RESTORED");
       }
       break;
     }
@@ -1006,8 +1343,7 @@ float ChangeDetection::getStableVolume(UnitIndex idx) const {
 }
 
 float ChangeDetection::getLastPourVolume(UnitIndex idx) const {
-  // Return the last/max pour volume from statistics
-  return getStatistics(idx).maxPourVolume;
+  return getStatistics(idx).lastPourVolume;
 }
 
 const char* ChangeDetection::getStateString(UnitIndex idx) const {
@@ -1030,6 +1366,8 @@ const char* ChangeDetection::getStateString(UnitIndex idx) const {
       return "LoadCellError";
     case ChangeDetectionState::CalibrationNeeded:
       return "CalibrationNeeded";
+    case ChangeDetectionState::Disabled:
+      return "Disabled";
     default:
       return "Unknown";
   }
@@ -1119,18 +1457,30 @@ void ChangeDetection::updateSignalQuality(UnitIndex idx, bool isValid,
     scale.signalQualityPercent = 100;
 
     // Transition from error → recovered?
+    // A RECOVERED event is always logged when the last logged event was an
+    // ERROR, so a logged error is never left open.
     if (wasInErrorState && !scale.signalWasValid) {
-      ChangeDetectionEvent event;
-      event.type = ChangeDetectionEventType::LOAD_CELL_RECOVERED;
-      event.unitIndex = idx;
-      event.timestampMs = timestampMs;
-      event.loadCell.reason = reason;
-      event.loadCell.signalQualityPercent = 100;
-      event.loadCell.varianceKg = variance;
-      event.loadCell.consecutiveErrors = 0;
+      if (scale.lastLoadCellEventWasError ||
+          loadCellEventAllowed(scale.lastLoadCellEventMs, timestampMs)) {
+        ChangeDetectionEvent event;
+        event.type = ChangeDetectionEventType::LOAD_CELL_RECOVERED;
+        event.unitIndex = idx;
+        event.timestampMs = timestampMs;
+        fillDiag(event, scale, "SIGNAL_RESTORED");
+        event.loadCell.reason = reason;
+        event.loadCell.signalQualityPercent = 100;
+        event.loadCell.varianceKg = variance;
+        event.loadCell.consecutiveErrors = 0;
+        event.diag.repeatCount = scale.suppressedLoadCellEvents;
+        scale.suppressedLoadCellEvents = 0;
+        scale.lastLoadCellEventMs = timestampMs;
+        scale.lastLoadCellEventWasError = false;
 
-      _eventQueue.push(event);
-      Log.notice(F("CHGD: Load cell signal recovered [%d]." CR), idx_int);
+        _eventQueue.push(event);
+        Log.notice(F("CHGD: Load cell signal recovered [%d]." CR), idx_int);
+      } else {
+        scale.suppressedLoadCellEvents++;
+      }
     }
     scale.signalWasValid = true;
   } else {
@@ -1141,26 +1491,36 @@ void ChangeDetection::updateSignalQuality(UnitIndex idx, bool isValid,
     scale.lastErrorReason = reason;
 
     // Quality decreases with more consecutive errors (100% → 0%)
+    const int quality = 100 - (static_cast<int>(scale.consecutiveErrors) * 5);
     scale.signalQualityPercent =
-        static_cast<uint8_t>(100 - (scale.consecutiveErrors * 5));
-    if (scale.signalQualityPercent < 0) scale.signalQualityPercent = 0;
+        static_cast<uint8_t>(std::max(0, std::min(100, quality)));
 
     // Fire error event on first error (regardless of previous state)
+    // (rate limited: a flapping signal is collapsed into repeatCount)
     if (isFirstError) {
-      ChangeDetectionEvent event;
-      event.type = ChangeDetectionEventType::LOAD_CELL_ERROR;
-      event.unitIndex = idx;
-      event.timestampMs = timestampMs;
-      event.loadCell.reason = reason;
-      event.loadCell.signalQualityPercent = scale.signalQualityPercent;
-      event.loadCell.varianceKg = variance;
-      event.loadCell.consecutiveErrors = scale.consecutiveErrors;
+      if (loadCellEventAllowed(scale.lastLoadCellEventMs, timestampMs)) {
+        ChangeDetectionEvent event;
+        event.type = ChangeDetectionEventType::LOAD_CELL_ERROR;
+        event.unitIndex = idx;
+        event.timestampMs = timestampMs;
+        fillDiag(event, scale, "SIGNAL_LOST");
+        event.loadCell.reason = reason;
+        event.loadCell.signalQualityPercent = scale.signalQualityPercent;
+        event.loadCell.varianceKg = variance;
+        event.loadCell.consecutiveErrors = scale.consecutiveErrors;
+        event.diag.repeatCount = scale.suppressedLoadCellEvents;
+        scale.suppressedLoadCellEvents = 0;
+        scale.lastLoadCellEventMs = timestampMs;
+        scale.lastLoadCellEventWasError = true;
 
-      _eventQueue.push(event);
-      Log.notice(
-          F("CHGD: Load cell error - reason=%d quality=%d%% [%d]." CR),
-          static_cast<uint8_t>(reason), scale.signalQualityPercent,
-          idx_int);
+        _eventQueue.push(event);
+        Log.notice(
+            F("CHGD: Load cell error - reason=%d quality=%d%% [%d]." CR),
+            static_cast<uint8_t>(reason), scale.signalQualityPercent,
+            idx_int);
+      } else {
+        scale.suppressedLoadCellEvents++;
+      }
     }
     scale.signalWasValid = false;
   }

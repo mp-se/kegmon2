@@ -56,6 +56,20 @@ The 3D models for the scale bases are hosted in the `3d-designs <https://github.
                      auto-rotate camera-controls shadow-intensity="1">
        </model-viewer>
      </div>
+     <div style="flex: 1; min-width: 300px;">
+       <h4>Case base</h4>
+       <model-viewer src="_static/3d/scale2_case_base.glb" 
+                     style="width: 100%; height: 300px; background-color: #fafafa;" 
+                     auto-rotate camera-controls shadow-intensity="1">
+       </model-viewer>
+     </div>
+     <div style="flex: 1; min-width: 300px;">
+       <h4>Case lid</h4>
+       <model-viewer src="_static/3d/scale2_case_lid.glb" 
+                     style="width: 100%; height: 300px; background-color: #fafafa;" 
+                     auto-rotate camera-controls shadow-intensity="1">
+       </model-viewer>
+     </div>
    </div>
 
 Step 1.2 - Mount the load cells

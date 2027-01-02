@@ -60,7 +60,11 @@
         <p class="h3">Step 2 - Tare scale</p>
       </div>
       <div class="col-md-12">
-        <p>Remove any object from the scale and press the tare button to reset it to zero.</p>
+        <p>
+          Remove any object from the scale and press the tare button to reset it to zero. This
+          erases the calibration, so a new calibration weight is needed in the next step. To only
+          move the zero point of a calibrated scale, use the Zero button on the Scale test page.
+        </p>
       </div>
       <div class="row gy-2" v-if="state == 2">
         <div class="col-md-12">
@@ -148,8 +152,18 @@
           you want to change then use the back button.
         </p>
       </div>
-      <div class="row gy-2">
+
+      <div class="row gy-2" v-if="state == 4">
         <div class="col-md-12">
+          <button
+            @click="goVerify()"
+            type="button"
+            class="btn btn-secondary"
+            :disabled="global.disabled"
+          >
+            Next: verify the scale</button
+          >&nbsp;
+
           <button
             @click="back()"
             type="button"
@@ -164,6 +178,41 @@
             type="button"
             class="btn btn-secondary"
             :disabled="global.disabled"
+          >
+            Start over
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="row" v-if="state > 4">
+      <hr />
+      <div class="col-md-12">
+        <p class="h3">Step 5 - Verify the scale (optional)</p>
+        <p>
+          The weight in step 4 only checks the point the scale was calibrated at. This step shows if
+          the scale reads correctly across its range.
+        </p>
+      </div>
+
+      <LinearitySweep :scale="scale" :initial-weights="[weight]" v-model:busy="sweepBusy" />
+
+      <div class="row gy-2">
+        <div class="col-md-12">
+          <button
+            @click="back()"
+            type="button"
+            class="btn btn-secondary"
+            :disabled="global.disabled || sweepBusy"
+          >
+            Back</button
+          >&nbsp;
+
+          <button
+            @click="begin()"
+            type="button"
+            class="btn btn-secondary"
+            :disabled="global.disabled || sweepBusy"
           >
             Start over
           </button>
@@ -187,6 +236,7 @@
 <script setup>
 import { onBeforeMount, ref } from 'vue'
 import { weightKgToLbs, weightLbsToKg } from '@/modules/utils'
+import LinearitySweep from '@/components/LinearitySweep.vue'
 import { global, config } from '@/modules/pinia'
 import {
   sharedHttpClient as http,
@@ -195,9 +245,12 @@ import {
   logInfo
 } from '@mp-se/espframework-ui-components'
 
+const POLL_TIMEOUT_MS = 30000
 const state = ref(1)
-const scale = ref(1)
+const scale = ref(0)
 const weight = ref(0)
+// True while the verification measures, so the buttons can be locked
+const sweepBusy = ref(false)
 const scaleStatus = ref({
   offset: 0,
   factor: 0,
@@ -218,18 +271,29 @@ function getClass() {
   return 'col-md-3 p-3 border bg-light'
 }
 
+function goVerify() {
+  global.clearMessages()
+  state.value = 5
+}
+
 function back() {
   global.clearMessages()
   state.value = state.value - 1
 }
 
+function resetScaleStatus() {
+  scaleStatus.value = { offset: 0, factor: 0, weight: 0, weightString: '', raw: 0 }
+}
+
 function begin() {
   global.clearMessages()
+  resetScaleStatus()
   state.value = 1
 }
 
 function step1() {
   global.clearMessages()
+  resetScaleStatus() // don't show values left over from a previously selected scale
   state.value = 2
 }
 
@@ -253,37 +317,50 @@ function saveScaleValues(json) {
   }
 }
 
-async function step2() {
+// Schedules an operation on the selected scale and waits until the device is no
+// longer busy. Returns true when it completed.
+async function runScaleOperation(url, successMessage) {
   global.disabled = true
   global.clearMessages()
 
   try {
-    logDebug('DeviceCalibrationView.step2()', 'Sending tare request')
-    await http.postJson('api/scale/tare', { scale_index: scale.value })
+    logDebug('DeviceCalibrationView.runScaleOperation()', url)
+    await http.postJson(url, { scale_index: scale.value })
 
     // Poll until scale_busy is false
+    const deadline = Date.now() + POLL_TIMEOUT_MS
     while (true) {
-      logDebug('DeviceCalibrationView.step2()', 'Checking scale status')
+      logDebug('DeviceCalibrationView.runScaleOperation()', 'Checking scale status')
       const json = await http.getJson('api/scale')
-      logInfo('DeviceCalibrationView.step2()', json)
+      logInfo('DeviceCalibrationView.runScaleOperation()', json)
 
       saveScaleValues(json)
 
       if (!json.scale_busy) {
-        global.messageSuccess = 'Scale tare completed'
-        state.value = 3
+        global.messageSuccess = successMessage
         global.disabled = false
-        break
+        return true
+      }
+
+      if (Date.now() > deadline) {
+        global.messageError = 'Timed out waiting for the scale to finish. Please try again.'
+        global.disabled = false
+        return false
       }
 
       // wait 2s before next poll
       await new Promise((r) => setTimeout(r, 2000))
     }
   } catch (e) {
-    logError('DeviceCalibrationView.step2()', e)
+    logError('DeviceCalibrationView.runScaleOperation()', e)
     global.messageError = e.message || e
     global.disabled = false
+    return false
   }
+}
+
+async function step2() {
+  if (await runScaleOperation('api/scale/tare', 'Scale tare completed')) state.value = 3
 }
 
 async function step3() {
@@ -302,17 +379,31 @@ async function step3() {
     logInfo('DeviceCalibrationView.step3()', { scale_index: scale.value, weight: weightKg })
     await http.postJson('api/scale/factor', { scale_index: scale.value, weight: weightKg })
 
-    // Poll until scale_busy is false
+    // Poll until the scale is idle and Stable. Give up after a deadline so a
+    // bad calibration (e.g. InvalidWeight) can't leave the wizard hanging.
+    const deadline = Date.now() + POLL_TIMEOUT_MS
     while (true) {
       logDebug('DeviceCalibrationView.step3()', 'Checking scale status')
       const json = await http.getJson('api/scale')
       logInfo('DeviceCalibrationView.step3()', json)
 
-      if (!json.scale_busy && json.scales[scale.value].state === 'Stable') {
+      const scaleState = json.scales[scale.value].state
+
+      if (!json.scale_busy && scaleState === 'Stable') {
         global.messageSuccess = 'Scale factor calculation completed'
         state.value = 4
         global.disabled = false
         saveScaleValues(json)
+        break
+      }
+
+      if (Date.now() > deadline) {
+        saveScaleValues(json)
+        global.messageError =
+          `Calibration did not result in a stable scale (state: ${scaleState}). ` +
+          'Make sure the scale was empty when taring, the weight is placed on the scale ' +
+          'before continuing, and check the load cell wiring. Then start over.'
+        global.disabled = false
         break
       }
 

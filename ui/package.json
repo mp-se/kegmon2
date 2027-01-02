@@ -23,6 +23,7 @@
     "espframework-ui-components": "github:mp-se/espframework-ui-components#v2.2.0",
     "pinia": "^3.0.3",
     "vue": "^3.5.22",
+    "vue-i18n": "^11.4.29",
     "vue-router": "^4.5.1"
   },
   "devDependencies": {

@@ -25,7 +25,7 @@
 #include <baseconfig.hpp>
 #include <main.hpp>
 
-constexpr auto PARAM_BREWLOGGER_URL = "brewlogger_url";
+constexpr auto PARAM_BREWGRAPH_URL = "brewgraph_url";
 constexpr auto PARAM_BREWFATHER_USERKEY = "brewfather_userkey";
 constexpr auto PARAM_BREWFATHER_APIKEY = "brewfather_apikey";
 constexpr auto PARAM_BARHELPER_APIKEY = "barhelper_apikey";
@@ -34,9 +34,13 @@ constexpr auto PARAM_DISPLAY_LAYOUT = "display_layout";
 // constexpr auto PARAM_TEMP_SENSOR = "temp_sensor";
 constexpr auto PARAM_WEIGHT_UNIT = "weight_unit";
 constexpr auto PARAM_VOLUME_UNIT = "volume_unit";
+constexpr auto PARAM_PRESSURE_UNIT = "pressure_unit";
+constexpr auto PARAM_EXTRA_SENSOR_TYPE = "extra_sensor_type";
+constexpr auto PARAM_EXTRA_SENSOR_OFFSET = "extra_sensor_offset";
 
 // JSON array field names for per-scale configuration
 constexpr auto PARAM_BREWSPY_TOKENS = "brewspy_tokens";
+constexpr auto PARAM_BREWGRAPH_TOKENS = "brewgraph_tokens";
 constexpr auto PARAM_BARHELPER_MONITORS = "barhelper_monitors";
 constexpr auto PARAM_SCALES = "scales";
 constexpr auto PARAM_BEERS = "beers";
@@ -91,10 +95,44 @@ constexpr auto VOLUME_UK = "uk-oz";
 enum DisplayLayoutType { Default = 0 };
 enum TempSensorType { SensorDS18B20 = 0 };
 
+// Sensor on the extension connector. The type selects the driver and the
+// measuring range. The numbering is the same as in PressureMon, so there is
+// room to add other kinds of sensors (e.g. a second temperature sensor) later.
+//
+// Only pressure sensors that fit the use are listed: serving pressure is
+// 0.8-1.2 bar and carbonation up to 3 bar. A full scale of 2 bar is enough for
+// serving only, 4 bar also covers carbonation. 5 bar has the poorest resolution
+// and is only there for those who already have such a sensor. Larger sensors
+// are left out.
+enum ExtraSensorType {
+  ExtraSensorNone = 0,
+  ExtraSensorXidibeiXDB401_200kPa = 1,  // 0-0.2 MPa, serving pressure only
+  ExtraSensorXidibeiXDB401_400kPa = 2,  // 0-0.4 MPa
+  ExtraSensorXidibeiXDB401_500kPa = 3,  // 0-0.5 MPa
+};
+
+// Full scale in kPa for the pressure sensors, 0 for types that are not one
+inline float extraSensorRangeKpa(ExtraSensorType t) {
+  switch (t) {
+    case ExtraSensorXidibeiXDB401_200kPa: return 200;
+    case ExtraSensorXidibeiXDB401_400kPa: return 400;
+    case ExtraSensorXidibeiXDB401_500kPa: return 500;
+    default: return 0;
+  }
+}
+
+inline bool isExtraSensorType(int t) {
+  return t == ExtraSensorNone ||
+         extraSensorRangeKpa(static_cast<ExtraSensorType>(t)) > 0;
+}
+
 class KegConfig : public BaseConfig {
  private:
   String _weightUnit = WEIGHT_KG;
   String _volumeUnit = VOLUME_CL;
+  String _pressureUnit = "kpa";
+  ExtraSensorType _extraSensorType = ExtraSensorNone;
+  float _extraSensorOffset = 0;  // Zero offset of the extra sensor, in kPa for pressure
 
   String _brewfatherUserKey = "";
   String _brewfatherApiKey = "";
@@ -105,7 +143,8 @@ class KegConfig : public BaseConfig {
   String _barhelperMonitor[MAX_SCALES] = {"Kegmon TAP 1", "Kegmon TAP 2",
                                           "Kegmon TAP 3", "Kegmon TAP 4"};
 
-  String _brewLoggerUrl = "";
+  String _brewGraphUrl = "";
+  String _brewGraphToken[MAX_SCALES] = {"", "", "", ""};
 
   DisplayLayoutType _displayLayout = DisplayLayoutType::Default;
   TempSensorType _tempSensor = TempSensorType::SensorDS18B20;
@@ -130,7 +169,11 @@ class KegConfig : public BaseConfig {
   float _pourSlopeThreshold =
       -0.001f;  // kg/sec minimum downward slope (for slow pours) - lowered from -0.002 to catch gradual weight loss
   float _minPourSlope = -0.15f;  // kg/sec maximum flow rate (fastest realistic pour)
-  float _maxPourSlope = -0.008f;  // kg/sec minimum flow rate (slowest realistic pour)
+  // kg/sec minimum flow rate (slowest realistic pour). Fridge ramps reach -0.004
+  // over 5 s; -0.005 added no false pour in a week of traces, -0.004 did (the
+  // trigger count is in test/slope_window_test.cpp). Was -0.006: a 35 cl pour at
+  // -0.0055 kg/s was shown as pouring only when it was almost over.
+  float _maxPourSlope = -0.005f;
 
  public:
   KegConfig(String baseMDNS, String fileName);
@@ -164,9 +207,17 @@ class KegConfig : public BaseConfig {
     _saveNeeded = true;
   }
 
-  const char* getBrewLoggerUrl() const { return _brewLoggerUrl.c_str(); }
-  void setBrewLoggerUrl(String s) {
-    _brewLoggerUrl = s;
+  const char* getBrewGraphUrl() const { return _brewGraphUrl.c_str(); }
+  void setBrewGraphUrl(String s) {
+    _brewGraphUrl = s;
+    _saveNeeded = true;
+  }
+
+  const char* getBrewGraphToken(UnitIndex idx) const {
+    return _brewGraphToken[idx].c_str();
+  }
+  void setBrewGraphToken(UnitIndex idx, String s) {
+    _brewGraphToken[idx] = s;
     _saveNeeded = true;
   }
 
@@ -213,7 +264,7 @@ class KegConfig : public BaseConfig {
 
   float getKegWeight(UnitIndex idx) const { return _kegs[idx].kegWeight; }
   void setKegWeight(UnitIndex idx, float f) {
-    if (!isnan(f)) {  // Ignore NAN input, keep previous value
+    if (isfinite(f) && f >= 0.0f) {
       _kegs[idx].kegWeight = f;
       _saveNeeded = true;
     }
@@ -221,7 +272,7 @@ class KegConfig : public BaseConfig {
 
   float getKegVolume(UnitIndex idx) const { return _kegs[idx].kegVolume; }
   void setKegVolume(UnitIndex idx, float f) {
-    if (!isnan(f)) {  // Ignore NAN input, keep previous value
+    if (isfinite(f) && f > 0.0f) {
       _kegs[idx].kegVolume = f;
       _saveNeeded = true;
     }
@@ -229,7 +280,7 @@ class KegConfig : public BaseConfig {
 
   float getGlassVolume(UnitIndex idx) const { return _kegs[idx].glassVolume; }
   void setGlassVolume(UnitIndex idx, float f) {
-    if (!isnan(f)) {  // Ignore NAN input, keep previous value
+    if (isfinite(f) && f > 0.0f) {
       _kegs[idx].glassVolume = f;
       _saveNeeded = true;
     }
@@ -251,6 +302,27 @@ class KegConfig : public BaseConfig {
       _weightUnit = s;
       _saveNeeded = true;
     }
+  }
+
+  const char* getPressureUnit() const { return _pressureUnit.c_str(); }
+  void setPressureUnit(String s) {
+    if (s == "bar" || s == "kpa" || s == "psi") {
+      _pressureUnit = s;
+      _saveNeeded = true;
+    }
+  }
+  ExtraSensorType getExtraSensorType() const { return _extraSensorType; }
+  int getExtraSensorTypeAsInt() const { return _extraSensorType; }
+  void setExtraSensorType(int t) {
+    if (isExtraSensorType(t)) {
+      _extraSensorType = static_cast<ExtraSensorType>(t);
+      _saveNeeded = true;
+    }
+  }
+  float getExtraSensorOffset() const { return _extraSensorOffset; }
+  void setExtraSensorOffset(float v) {
+    _extraSensorOffset = v;
+    _saveNeeded = true;
   }
 
   const char* getVolumeUnit() const { return _volumeUnit.c_str(); }
@@ -275,7 +347,7 @@ class KegConfig : public BaseConfig {
   void setScaleFactor(UnitIndex idx, float f) {
     // Protect against NAN values from corrupted config - default to
     // uncalibrated
-    _kegs[idx].scaleFactor = isnan(f) ? FACTOR_UNCALIBRATED : f;
+    _kegs[idx].scaleFactor = isfinite(f) ? f : FACTOR_UNCALIBRATED;
     _saveNeeded = true;
   }
 

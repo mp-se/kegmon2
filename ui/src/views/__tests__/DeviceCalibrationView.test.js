@@ -1,5 +1,6 @@
 import { shallowMount } from '@vue/test-utils'
 import DeviceCalibrationView from '@/views/DeviceCalibrationView.vue'
+import LinearitySweep from '@/components/LinearitySweep.vue'
 import { global, config } from '@/modules/pinia'
 import { sharedHttpClient as http } from '@mp-se/espframework-ui-components'
 
@@ -232,5 +233,51 @@ describe('DeviceCalibrationView', () => {
     expect(global.messageSuccess).toMatch(/factor calculation completed/)
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  describe('step 5', () => {
+    it('goVerify opens step 5 with the sweep for the selected scale', async () => {
+      const wrapper = shallowMount(DeviceCalibrationView)
+      wrapper.vm.scale = 2
+      wrapper.vm.weight = 6.13
+      wrapper.vm.state = 4
+      await wrapper.vm.$nextTick()
+
+      const next = wrapper.findAll('button[type="button"]').find((b) => b.text().includes('Next'))
+      await next.trigger('click')
+
+      expect(wrapper.vm.state).toBe(5)
+      expect(wrapper.text()).toMatch(/Step 5/)
+      const sweep = wrapper.findComponent(LinearitySweep)
+      expect(sweep.exists()).toBe(true)
+      expect(sweep.props('scale')).toBe(2)
+      expect(sweep.props('initialWeights')).toEqual([6.13])
+      // step 4 buttons are gone, step 5 has its own Back
+      expect(
+        wrapper.findAll('button[type="button"]').filter((b) => b.text() === 'Back')
+      ).toHaveLength(1)
+
+      wrapper.vm.back()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.vm.state).toBe(4)
+      expect(wrapper.findComponent(LinearitySweep).exists()).toBe(false)
+    })
+
+    it('locks Back and Start over while the sweep measures', async () => {
+      const wrapper = shallowMount(DeviceCalibrationView)
+      wrapper.vm.state = 5
+      await wrapper.vm.$nextTick()
+
+      wrapper.findComponent(LinearitySweep).vm.$emit('update:busy', true)
+      await wrapper.vm.$nextTick()
+      const buttons = wrapper.findAll('button[type="button"]')
+      expect(buttons.every((b) => b.attributes('disabled') !== undefined)).toBe(true)
+
+      wrapper.findComponent(LinearitySweep).vm.$emit('update:busy', false)
+      await wrapper.vm.$nextTick()
+      expect(
+        wrapper.findAll('button[type="button"]').some((b) => b.attributes('disabled') !== undefined)
+      ).toBe(false)
+    })
   })
 })

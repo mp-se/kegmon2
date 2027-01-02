@@ -44,6 +44,8 @@ export const useStatusStore = defineStore('status', {
       weight_unit: '',
       volume_unit: '',
       temp_unit: '',
+      pressure: null,
+      pressure_unit: '',
       rssi: 0,
       total_heap: 0,
       free_heap: 0,
@@ -59,7 +61,7 @@ export const useStatusStore = defineStore('status', {
       events: [],
       ha: {},
       brewspy: {},
-      brewlogger: {},
+      brewgraph: {},
       barhelper: {},
       sd_mounted: false
     }
@@ -107,6 +109,8 @@ export const useStatusStore = defineStore('status', {
         this.weight_unit = json.weight_unit
         this.volume_unit = json.volume_unit
         this.temp_unit = json.temp_unit
+        this.pressure = json.pressure ?? null
+        this.pressure_unit = json.pressure_unit || ''
         this.rssi = json.rssi
         this.total_heap = json.total_heap
         this.free_heap = json.free_heap
@@ -121,13 +125,28 @@ export const useStatusStore = defineStore('status', {
 
         // Parse scales array and trim to configured number of kegs
         const maxKegs = global.feature.no_scales
-        this.scales = (json.scales || []).slice(0, maxKegs).map((scale) => ({
+        this.scales = (json.scales || []).slice(0, maxKegs).map((scale, index) => ({
           ...scale,
           stable_weight: this._convertWeight(scale.stable_weight, config),
-          stable_volume: this._convertVolume(scale.stable_volume, config),
-          pouring_volume: this._convertVolume(scale.pouring_volume, config),
-          last_pour_volume: this._convertVolume(scale.last_pour_volume, config),
-          keg_volume: this._convertVolume(scale.keg_volume, config),
+          // The scale reports the total weight (keg + beer); beer_weight is the beer only,
+          // which is what the volume is based on
+          beer_weight: this._convertWeight(
+            Math.max(
+              0,
+              (Number(scale.stable_weight) || 0) - (config.scales?.[index]?.keg_weight || 0)
+            ),
+            config
+          ),
+          // The firmware reports all volumes in liters. Beer left in the keg is shown in
+          // liters (or fl. oz), a pour in cl (or fl. oz). The raw liters are kept for
+          // calculations (progress bar) so they are not based on rounded display strings.
+          stable_volume: this._convertKegVolume(scale.stable_volume, config),
+          pouring_volume: this._convertPourVolume(scale.pouring_volume, config),
+          last_pour_volume: this._convertPourVolume(scale.last_pour_volume, config),
+          keg_volume: this._convertKegVolume(scale.keg_volume, config),
+          stable_volume_l: Number(scale.stable_volume) || 0,
+          keg_volume_l: Number(scale.keg_volume) || 0,
+          // Number of glasses left (stable volume / glass volume), calculated by the firmware
           glass: scale.glass
         }))
 
@@ -144,8 +163,7 @@ export const useStatusStore = defineStore('status', {
         if (Object.prototype.hasOwnProperty.call(json, 'ha')) this.ha = json.ha
         if (Object.prototype.hasOwnProperty.call(json, 'brewspy')) this.brewspy = json.brewspy
         if (Object.prototype.hasOwnProperty.call(json, 'barhelper')) this.barhelper = json.barhelper
-        if (Object.prototype.hasOwnProperty.call(json, 'brewlogger'))
-          this.brewlogger = json.brewlogger
+        if (Object.prototype.hasOwnProperty.call(json, 'brewgraph')) this.brewgraph = json.brewgraph
 
         // Parse events array
         this.events = json.recent_events || []
@@ -161,6 +179,16 @@ export const useStatusStore = defineStore('status', {
       if (weight == null) return 0
       const converted = config.isWeightLbs ? weightKgToLbs(weight) : weight
       return Number(converted).toFixed(2)
+    },
+    _convertKegVolume(liters, config) {
+      if (liters == null) return 0
+      if (config.isVolumeUsOz) return Number(volumeCLtoUSOZ(liters * 100)).toFixed(0)
+      if (config.isVolumeUkOz) return Number(volumeCLtoUKOZ(liters * 100)).toFixed(0)
+      return Number(liters).toFixed(1)
+    },
+    _convertPourVolume(liters, config) {
+      if (liters == null) return 0
+      return this._convertVolume(liters * 100, config)
     },
     _convertVolume(volume, config) {
       if (volume == null) return 0
@@ -194,7 +222,8 @@ export const useStatusStore = defineStore('status', {
         sensor_recovered: 'Sensor Recovered',
         calibration_needed: 'Calibration Needed',
         calibration_complete: 'Calibration Complete',
-        disabled: 'Disabled'
+        disabled: 'Disabled',
+        hardware_disabled: 'Hardware Disabled'
       }
 
       const filteredEvents = (this.events || [])

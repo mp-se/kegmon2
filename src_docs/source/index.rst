@@ -7,21 +7,26 @@ Welcome to KegMon2 - Keg Level Monitor
 --------------------------------------
 
 .. note::
-  Reflects the current v2.0.0 (alfa 1), last reviewed 2026-09-15.
+  Reflects the current v2.0.0 (beta 1).
 
 Introduction
 ============
 
-KegMon is an open-source keg monitoring system designed for homebrewers to track beer levels, pours, and environmental conditions in real-time. The software is tailored to personal needs and integrates with popular services like Brewfather, BrewSpy, and Home Assistant. Suggestions for additional integrations are welcome—feel free to raise requests on GitHub.
+KegMon2 is an open-source keg monitoring system for tracking beer levels,
+pours, and scale conditions. It supports up to four scales on the Lolin
+ESP32-S3 PRO and provides a TFT display and browser-based interface.
+Integrations include Home Assistant over MQTT, Brewfather, BrewSpy, BrewGraph,
+Barhelper, and InfluxDB v2; their supported data flows differ.
 
 The system features two primary interfaces: a graphical TFT display on the device and a web-based interface accessible from any browser. It uses advanced filtering algorithms to compensate for the unpredictability of inexpensive load cells, ensuring stable and accurate readings.
 
 To detect level changes, KegMon employs a dual-filter approach: a fast filter triggers the system into a "pouring" state upon initial weight changes, while slower filters validate the event by measuring the weight drop per second (slope). This helps distinguish genuine pours from minor fluctuations.
 
-The system can handle multiple consecutive pours by stabilizing readings and
-splitting larger pours using the configured glass size. It supports up to four
-kegs and disables a scale for the session when its HX711 is not found at
-startup.
+The per-scale state machine detects pouring from weight-slope changes and waits
+for the load to settle before committing a new stable baseline. It distinguishes
+events such as keg removal/replacement, invalid weight, load-cell errors, and
+calibration problems. A scale whose HX711 is not detected at startup is disabled
+for that session. The currently implemented firmware supports up to four scales.
 
 The v2.0.0 update is backward-compatible with scales from previous versions, requiring only a controller upgrade. The project includes:
 
@@ -74,6 +79,45 @@ Temperature Sensor
 
 The system supports DS18B20 one-wire temperature sensors, with the ability to use one per scale base for precise monitoring of each keg's environment.
 
+Pressure Sensor
+***************
+
+An optional gas line pressure sensor can be connected to the extension
+connector (J6, *Extension 1* on the PCB). It is an XIDIBEI XDB401 gauge pressure
+sensor with an I2C interface (address 0x7F). The sensor is connected as follows:
+
+====  =========  =====================================  ===============
+Pin   PCB label  Function                               Sensor
+====  =========  =====================================  ===============
+1     GND        Ground                                 GND
+2     DATA       GPIO 2, used as SDA                    SDA
+3     PWR        GPIO 4 (toggle), used as SCL           SCL
+4     3.3V       +3.3 V supply                          VCC
+====  =========  =====================================  ===============
+
+Choose a sensor with the smallest measuring range that covers what you want to
+measure, since the accuracy is relative to the full scale:
+
+* Serving pressure is normally 0.8 - 1.2 bar. A 0 - 0.2 MPa (2 bar) sensor is
+  enough if you only want to monitor serving pressure.
+* To also follow carbonation pressure, which can be up to 3 bar, use a
+  0 - 0.4 MPa (4 bar) sensor.
+
+Sensors with a larger range are not supported since the resolution is too poor
+in the normal pressure range.
+
+Sponsor
+=======
+
+.. image:: images/pcbway.png
+  :width: 250
+  :alt: PCBWay logo
+  :target: https://www.pcbway.com/
+
+`PCBWay <https://www.pcbway.com/>`_ has sponsored this project with PCBs for the
+KegMon controller and scale boards. Thank you for supporting open source
+hardware for home brewing!
+
 Credits
 =======
 Thanks to the following projects and libraries that made KegMon possible:
@@ -104,6 +148,7 @@ Thanks to the following projects and libraries that made KegMon possible:
    configuration
    license
    development
+   troubleshooting
    q_and_a
 
 

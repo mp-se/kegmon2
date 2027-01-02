@@ -95,8 +95,6 @@ class SdCardMMC : public SdCard {
   }
 
   bool exists(const String &path) const {
-    Serial.println("3");
-
     if (!_hasCard) {
       Log.error(F("SD  : Card not initialized." CR));
       return false;

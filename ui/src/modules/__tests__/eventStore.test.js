@@ -17,27 +17,34 @@ vi.mock('@/modules/pinia', () => ({
 
 import { status } from '@/modules/pinia'
 
-// A helper that generates a valid 18-column CSV line
+// A helper that generates a valid 25-column CSV line (override by column index)
 const csvLine = (overrides = {}) => {
   const defaults = [
-    '1', // version
-    '2026-01-01T10:00:00', // timestamp
-    '0', // scale
-    'pour_completed', // eventType
-    '10.50', // stableWeight
-    '50', // stableVolume
-    '11.00', // prePourWeight
-    '10.50', // postPourWeight
-    '0.50', // pourWeight
-    '5.00', // pourVolume
-    '3000', // durationMs
-    '-0.12', // avgSlope
-    '11.00', // prevWeight
-    '10.50', // currWeight
-    '', // signalErrorReason
-    '95', // signalQuality
-    '0.01', // variance
-    '0' // consecutiveErrors
+    '1', // 0 version
+    '2026-01-01T10:00:00', // 1 timestamp
+    '0', // 2 scale
+    'pour_completed', // 3 eventType
+    '7', // 4 bootId
+    '123456', // 5 uptimeMs
+    '10.50', // 6 weight
+    '11.00', // 7 baseline
+    '-0.50', // 8 delta
+    '50', // 9 stableVolume
+    '11.00', // 10 prePourWeight
+    '10.50', // 11 postPourWeight
+    '0.50', // 12 pourWeight
+    '5.00', // 13 pourVolume
+    '3000', // 14 durationMs
+    '-0.12', // 15 avgSlope
+    '-0.30', // 16 peakSlope
+    '-0.25', // 17 triggerSlope
+    'SLOPE_STABLE', // 18 reason
+    '18.5', // 19 temperature
+    '10.51', // 20 rawWeight
+    '95', // 21 signalQuality
+    '0.01', // 22 variance
+    '0', // 23 consecutiveErrors
+    '0' // 24 repeatCount
   ]
   const row = [...defaults]
   for (const [i, v] of Object.entries(overrides)) {
@@ -163,8 +170,25 @@ describe('eventStore', () => {
     }
   })
 
+  it('loadEvents orders events with the same timestamp by boot id and uptime', async () => {
+    const rows = [
+      csvLine({ 1: '2026-01-01T10:00:00', 4: '1', 5: '5000' }),
+      csvLine({ 1: '2026-01-01T10:00:00', 4: '2', 5: '1000' }),
+      csvLine({ 1: '2026-01-01T10:00:00', 4: '2', 5: '9000' })
+    ].join('\n')
+    http.request
+      .mockResolvedValueOnce({ text: vi.fn().mockResolvedValue(rows) })
+      .mockRejectedValue(new Error('not found'))
+    await store.loadEvents()
+    expect(store.events.map((e) => [e.bootId, e.uptimeMs])).toEqual([
+      [2, 9000],
+      [2, 1000],
+      [1, 5000]
+    ])
+  })
+
   // --- _parseCsv action ---
-  it('_parseCsv parses a valid 18-column CSV line', () => {
+  it('_parseCsv parses a valid 25-column CSV line', () => {
     const csv = csvLine()
     const events = store._parseCsv(csv)
     expect(events).toHaveLength(1)
@@ -173,17 +197,59 @@ describe('eventStore', () => {
     expect(e.timestamp).toBe('2026-01-01T10:00:00')
     expect(e.scale).toBe(0)
     expect(e.eventType).toBe('pour_completed')
-    expect(e.stableWeight).toBe(10.5)
+    expect(e.bootId).toBe(7)
+    expect(e.uptimeMs).toBe(123456)
+    expect(e.weight).toBe(10.5)
+    expect(e.baseline).toBe(11.0)
+    expect(e.delta).toBe(-0.5)
     expect(e.stableVolume).toBe(50)
     expect(e.pourVolume).toBe(5.0)
     expect(e.durationMs).toBe(3000)
+    expect(e.avgSlope).toBeCloseTo(-0.12)
+    expect(e.peakSlope).toBeCloseTo(-0.3)
+    expect(e.triggerSlope).toBeCloseTo(-0.25)
+    expect(e.reason).toBe('SLOPE_STABLE')
+    expect(e.temperature).toBe(18.5)
+    expect(e.rawWeight).toBeCloseTo(10.51)
     expect(e.signalQuality).toBe(95)
+    expect(e.repeatCount).toBe(0)
+  })
+
+  it('_parseCsv keeps the names the views use for weights', () => {
+    const e = store._parseCsv(csvLine())[0]
+    expect(e.stableWeight).toBe(10.5)
+    expect(e.currWeight).toBe(10.5)
+    expect(e.prevWeight).toBe(11.0)
+  })
+
+  it('_parseCsv returns null temperature when no sensor value is logged', () => {
+    const e = store._parseCsv(csvLine({ 19: '' }))[0]
+    expect(e.temperature).toBeNull()
+  })
+
+  it('_parseCsv splits the sensor error out of a load cell reason', () => {
+    const e = store._parseCsv(
+      csvLine({ 3: 'LOAD_CELL_ERROR', 18: 'SIGNAL_LOST:TIMEOUT', 24: '3' })
+    )[0]
+    expect(e.reason).toBe('SIGNAL_LOST:TIMEOUT')
+    expect(e.signalErrorReason).toBe('TIMEOUT')
+    expect(e.repeatCount).toBe(3)
+  })
+
+  it('_parseCsv leaves signalErrorReason empty for other reasons', () => {
+    const e = store._parseCsv(csvLine())[0]
+    expect(e.signalErrorReason).toBe('')
   })
 
   it('_parseCsv skips lines with wrong column count', () => {
     const csv = '1,2026-01-01,0,pour_completed' // only 4 cols
     const events = store._parseCsv(csv)
     expect(events).toHaveLength(0)
+  })
+
+  it('_parseCsv skips rows written with the old 18-column format', () => {
+    const old = '1,2026-01-01T10:00:00,1,STABLE_LEVEL,10.5,50,0,0,0,0,3000,0,0,0,,95,0.01,0'
+    expect(store._parseCsv(old)).toHaveLength(0)
   })
 
   it('_parseCsv skips blank lines', () => {
@@ -206,7 +272,7 @@ describe('eventStore', () => {
 
   it('_parseCsv handles empty optional numeric fields as 0', () => {
     // Make numeric fields empty
-    const row = csvLine({ 4: '', 5: '', 10: '' })
+    const row = csvLine({ 6: '', 9: '', 14: '' })
     const events = store._parseCsv(row)
     expect(events[0].stableWeight).toBe(0)
     expect(events[0].stableVolume).toBe(0)

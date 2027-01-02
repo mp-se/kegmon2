@@ -145,7 +145,7 @@ describe('globalStore', () => {
       ble: true,
       no_scales: 4,
       tft: false,
-      sd_mounted: true
+      sd: true
     }
     http.getJson.mockResolvedValueOnce(mockData)
     const result = await store.load()

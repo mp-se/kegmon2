@@ -29,6 +29,16 @@ target_link_libraries(changedetection_integration_test
   gtest_main
 )
 
+# Event log policy: thinning of repeating events (src/event_policy.hpp is pure C++)
+add_executable(event_policy_test
+  event_policy_test.cpp
+)
+target_link_libraries(event_policy_test
+  gtest
+  gtest_main
+)
+
 # Enable testing
 enable_testing()
 add_test(NAME ChangeDetectionIntegration COMMAND changedetection_integration_test)
+add_test(NAME EventPolicy COMMAND event_policy_test)

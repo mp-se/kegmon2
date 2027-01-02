@@ -178,7 +178,9 @@ describe('DeviceSettingsView', () => {
     expect(config.weight_unit).toBe('lbs')
     await radioStubs[2].vm.$emit('update:modelValue', 'gal')
     expect(config.volume_unit).toBe('gal')
-    await radioStubs[3].vm.$emit('update:modelValue', true)
+    await radioStubs[3].vm.$emit('update:modelValue', 'psi')
+    expect(config.pressure_unit).toBe('psi')
+    await radioStubs[4].vm.$emit('update:modelValue', true)
     expect(config.dark_mode).toBe(true)
   })
 

@@ -38,6 +38,10 @@ export const useConfigStore = defineStore('config', {
       temp_unit: '',
       weight_unit: '',
       volume_unit: '',
+      // Sensors
+      pressure_unit: 'kpa',
+      extra_sensor_type: 0,
+      extra_sensor_offset: 0,
       dark_mode: false,
       display_layout: 0,
       // Hardware
@@ -52,8 +56,9 @@ export const useConfigStore = defineStore('config', {
       // Integrations
       brewfather_apikey: '',
       brewfather_userkey: '',
-      brewlogger_url: '',
+      brewgraph_url: '',
       brewspy_tokens: ['', '', '', ''],
+      brewgraph_tokens: ['', '', '', ''],
       barhelper_apikey: '',
       barhelper_monitors: ['', '', '', ''],
       // Push - Generic
@@ -215,6 +220,9 @@ export const useConfigStore = defineStore('config', {
         this.temp_unit = json.temp_unit
         this.weight_unit = json.weight_unit
         this.volume_unit = json.volume_unit
+        this.pressure_unit = json.pressure_unit || 'kpa'
+        this.extra_sensor_type = json.extra_sensor_type || 0
+        this.extra_sensor_offset = json.extra_sensor_offset || 0
         this.dark_mode = json.dark_mode
         this.display_layout = json.display_layout
 
@@ -232,8 +240,12 @@ export const useConfigStore = defineStore('config', {
         // Integrations
         this.brewfather_apikey = json.brewfather_apikey
         this.brewfather_userkey = json.brewfather_userkey
-        this.brewlogger_url = json.brewlogger_url
+        this.brewgraph_url = json.brewgraph_url
         this.brewspy_tokens = (json.brewspy_tokens || this.brewspy_tokens).slice(0, maxKegs)
+        this.brewgraph_tokens = (json.brewgraph_tokens || this.brewgraph_tokens).slice(
+          0,
+          maxKegs
+        )
         this.barhelper_apikey = json.barhelper_apikey
         this.barhelper_monitors = (json.barhelper_monitors || this.barhelper_monitors).slice(
           0,
@@ -398,6 +410,25 @@ export const useConfigStore = defineStore('config', {
       } catch (err) {
         logError('configStore.getHardwareScanStatus()', err)
         return { success: false, data: null }
+      }
+    },
+    // Calibration is ignored by a normal config save (see pinia.getConfigChanges
+    // and the device's /api/config handler). Only a backup restore writes it,
+    // by explicitly asking the device to accept it.
+    async restoreCalibration() {
+      const scales = this.scales.map((s) => ({
+        scale_factor: s.scale_factor,
+        scale_offset: s.scale_offset
+      }))
+
+      logInfo('configStore.restoreCalibration()', 'Sending calibration from backup')
+      try {
+        await http.postJson('api/config', { restore_calibration: true, scales })
+        return true
+      } catch (err) {
+        logError('configStore.restoreCalibration()', err)
+        global.messageError = 'Failed to restore calibration to device'
+        return false
       }
     },
     async saveAll() {

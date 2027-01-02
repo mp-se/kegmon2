@@ -50,6 +50,8 @@ class KegWebHandler : public BaseWebServer {
   void webFeature(AsyncWebServerRequest *request);
   void webScale(AsyncWebServerRequest *request);
   void webScaleTare(AsyncWebServerRequest *request, JsonVariant &json);
+  void webPressureCalibrate(AsyncWebServerRequest *request);
+  void webScaleZero(AsyncWebServerRequest *request, JsonVariant &json);
   void webScaleFactor(AsyncWebServerRequest *request, JsonVariant &json);
   void webHardwareScan(AsyncWebServerRequest *request);
   void webHardwareScanStatus(AsyncWebServerRequest *request);
@@ -59,6 +61,7 @@ class KegWebHandler : public BaseWebServer {
   void webStatistic(AsyncWebServerRequest *request);
   void webStatisticClear(AsyncWebServerRequest *request);
   void webHandleBrewspy(AsyncWebServerRequest *request, JsonVariant &json);
+  void webHandleBrewGraph(AsyncWebServerRequest *request, JsonVariant &json);
   void webHandleFactoryDefaults(AsyncWebServerRequest *request);
   void webHandleSecureDigital(AsyncWebServerRequest *request,
                               JsonVariant &json);

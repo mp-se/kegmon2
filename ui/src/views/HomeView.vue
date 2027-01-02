@@ -48,8 +48,8 @@
                   ADC: <span class="badge bg-secondary">Unknown</span>
                   <br />
                 </template>
-                Volume: {{ scale.stable_volume }} {{ config.getVolumeUnit }}<br />
-                Weight: {{ scale.stable_weight }} {{ config.getWeightUnit }}<br />
+                Volume: {{ scale.stable_volume }} {{ kegVolumeUnit }}<br />
+                Weight: {{ scale.beer_weight }} {{ config.getWeightUnit }}<br />
                 ABV: {{ config.beers[index].beer_abv }}% EBC:
                 {{ config.beers[index].beer_ebc }} IBU: {{ config.beers[index].beer_ibu }}
               </p>
@@ -109,9 +109,17 @@
           </BsCard>
         </div>
 
-        <div class="col-md-4" v-if="status.brewlogger != {} && config.brewlogger_url != ''">
-          <BsCard header="Push" color="secondary" title="BrewLogger">
-            <p class="text-center">{{ pushBrewLogger }}</p>
+        <template v-for="(keg, index) in brewGraphKegs" :key="'bg' + index">
+          <div class="col-md-4" v-if="keg.configured">
+            <BsCard header="Push" color="secondary" :title="'BrewGraph keg ' + (index + 1)">
+              <p class="text-center">{{ pushBrewGraph(keg) }}</p>
+            </BsCard>
+          </div>
+        </template>
+
+        <div class="col-md-4" v-if="status.pressure_unit">
+          <BsCard header="Sensor" title="Pressure">
+            <p class="text-center">{{ pressureText }}</p>
           </BsCard>
         </div>
 
@@ -178,8 +186,11 @@
 import { ref, computed, onBeforeMount, onBeforeUnmount } from 'vue'
 import { status, global, config } from '@/modules/pinia'
 import { logDebug, logError } from '@mp-se/espframework-ui-components'
+import { formatPressure } from '@/modules/pressure'
 
 const polling = ref(null)
+
+const pressureText = computed(() => formatPressure(status.pressure, status.pressure_unit))
 
 const getTapClass = () => {
   const noKegs = global.feature.no_scales
@@ -189,12 +200,23 @@ const getTapClass = () => {
   return 'col-md-12'
 }
 
+// Format an age in milliseconds as e.g. "45s", "12m 5s", "3h 2m" or "2d 4h".
+const formatAge = (ms) => {
+  const s = Math.max(0, Math.round(ms / 1000))
+  if (s < 60) return s + 's'
+  const m = Math.floor(s / 60)
+  if (m < 60) return m + 'm ' + (s % 60) + 's'
+  const h = Math.floor(m / 60)
+  if (h < 24) return h + 'h ' + (m % 60) + 'm'
+  return Math.floor(h / 24) + 'd ' + (h % 24) + 'h'
+}
+
 const pushHomeAssistant = computed(() => {
   if (status.ha.push_used) {
     return (
       'Updated ' +
-      new Number(status.ha.push_age / 1000).toFixed(0) +
-      's ago, ' +
+      formatAge(status.ha.push_age) +
+      ' ago, ' +
       (status.ha.push_status ? 'Success' : 'Failed, error ' + status.ha.push_code)
     )
   }
@@ -206,8 +228,8 @@ const pushBrewspy = computed(() => {
   if (status.brewspy.push_used) {
     return (
       'Updated ' +
-      new Number(status.brewspy.push_age / 1000).toFixed(0) +
-      's ago, ' +
+      formatAge(status.brewspy.push_age) +
+      ' ago, ' +
       (status.brewspy.push_status ? 'Success' : 'Failed, error ' + status.brewspy.push_code)
     )
   }
@@ -215,18 +237,18 @@ const pushBrewspy = computed(() => {
   return 'Not updated'
 })
 
-const pushBrewLogger = computed(() => {
-  if (status.brewlogger.push_used) {
-    return (
-      'Updated ' +
-      new Number(status.brewlogger.push_age / 1000).toFixed(0) +
-      's ago, ' +
-      (status.brewlogger.push_status ? 'Success' : 'Failed, error ' + status.brewlogger.push_code)
-    )
-  }
+// Status is reported per keg since each keg has its own token.
+const brewGraphKegs = computed(() => status.brewgraph?.kegs || [])
 
-  return 'Not updated'
-})
+const pushBrewGraph = (keg) => {
+  if (!keg.push_used) return 'Not updated'
+  return (
+    'Updated ' +
+    formatAge(keg.push_age) +
+    ' ago, ' +
+    (keg.push_status ? 'Success' : 'Failed, error ' + keg.push_code)
+  )
+}
 
 const pushBarhelper = computed(() => {
   if (status.barhelper.push_used) {
@@ -249,8 +271,8 @@ const pushBarhelper = computed(() => {
 
     return (
       'Updated ' +
-      new Number(status.barhelper.push_age / 1000).toFixed(0) +
-      's ago, ' +
+      formatAge(status.barhelper.push_age) +
+      ' ago, ' +
       (status.barhelper.push_status ? 'Success' : 'Failed, error ' + status.barhelper.push_code) +
       ', ' +
       message
@@ -265,9 +287,14 @@ function clampProgress(n) {
   return Math.min(100, Math.max(0, Math.round(n)))
 }
 
+// Beer left in the keg is shown in liters (or fl. oz), pours in cl (or fl. oz)
+const kegVolumeUnit = computed(() => (config.isVolumeUsOz || config.isVolumeUkOz ? 'fl. oz' : 'L'))
+
+// The firmware reports the number of glasses left (stable volume / glass volume)
 const calculateGlassesLeft = (scale) => {
-  if (!scale || !scale.glass || scale.glass <= 0) return 0
-  return Math.floor(scale.stable_volume / scale.glass)
+  const glasses = Number(scale?.glass)
+  if (!isFinite(glasses) || glasses <= 0) return 0
+  return Math.floor(glasses)
 }
 
 const getScaleTemperature = (scaleIndex) => {
@@ -288,8 +315,8 @@ const getRelativeTime = (timestamp_ms) => {
 const tapProgressArray = computed(() => {
   return config.beers.map((_, index) => {
     const scale = status.scales[index]
-    if (!scale || !scale.keg_volume || scale.keg_volume <= 0) return 0
-    return clampProgress((scale.stable_volume / scale.keg_volume) * 100)
+    if (!scale || !scale.keg_volume_l || scale.keg_volume_l <= 0) return 0
+    return clampProgress((scale.stable_volume_l / scale.keg_volume_l) * 100)
   })
 })
 

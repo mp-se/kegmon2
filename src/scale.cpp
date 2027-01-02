@@ -52,6 +52,37 @@ void Scale::tare(UnitIndex idx) {
   myConfig.saveFile();
 }
 
+// Sets a new zero point and keeps the calibration. The load cell zero drifts
+// (temperature, creep) while the factor stays valid, so a full tare and
+// calibration with a known weight is not needed to correct it.
+void Scale::zero(UnitIndex idx) {
+  if (!_hxScale[idx]) return;
+
+  // Without a factor there is nothing to keep: same as a tare.
+  if (myConfig.getScaleFactor(idx) == FACTOR_UNCALIBRATED) {
+    tare(idx);
+    return;
+  }
+
+  int idx_int = static_cast<int>(idx);
+  _isCalibrating[idx_int] = true;  // Suppress events while the zero moves
+
+  Log.notice(F("SCAL: HX711 set new zero point, keeping factor %F [%d]." CR),
+             myConfig.getScaleFactor(idx), idx_int);
+
+  // The offset is in raw counts, so measure it at scale 1.0 and then put the
+  // saved factor back.
+  _hxScale[idx]->set_scale(1.0);
+  _hxScale[idx]->tare(myConfig.getScaleReadCountCalibration());
+  myConfig.setScaleOffset(idx, _hxScale[idx]->get_offset());
+  myConfig.saveFile();
+  setScaleFactor(idx);
+
+  // Filters hold the old zero, start them from the new one
+  resetFilters(idx);
+  _isCalibrating[idx_int] = false;
+}
+
 void Scale::findFactor(UnitIndex idx, float weight) {
   if (!_hxScale[idx]) return;
 
@@ -220,7 +251,20 @@ void Scale::setupScale(UnitIndex idx, bool force, int pinData, int pinClock) {
 
     setScaleFactor(idx);
 
-    if (_hxScale[idx]->is_ready()) {
+    // The chip can be slow to deliver its first conversion, and after a
+    // software reset (OTA) it may be stuck halfway through a read. Wait a
+    // moment, then power cycle it (SCK high > 60 us) and wait again before
+    // giving up, since a disabled scale stays off until the next reboot.
+    bool ready = _hxScale[idx]->wait_ready_timeout(300, 5);
+    if (!ready) {
+      Log.warning(F("SCAL: HX711 not ready, resetting chip [%d]." CR), idx);
+      _hxScale[idx]->power_down();
+      delay(1);
+      _hxScale[idx]->power_up();
+      ready = _hxScale[idx]->wait_ready_timeout(1000, 10);
+    }
+
+    if (ready) {
       Log.notice(F("SCAL: HX711 scale found [%d]." CR), idx);
     } else {
       Log.error(
@@ -275,6 +319,12 @@ void Scale::loopScale(UnitIndex idx) {
     tare(idx);
     readRaw(idx);
     _sched[idx].tare = false;
+  }
+
+  if (_sched[idx].zero) {
+    zero(idx);
+    readRaw(idx);
+    _sched[idx].zero = false;
   }
 
   if (_sched[idx].findFactor) {

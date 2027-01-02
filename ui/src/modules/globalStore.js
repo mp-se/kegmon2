@@ -37,6 +37,7 @@ export const useGlobalStore = defineStore('global', {
 
       ui: {
         enableVoltageFragment: false,
+        enableFirmwareDetails: true,
         enableManualWifiEntry: false,
         enableScanForStrongestAp: false
       },
@@ -100,7 +101,7 @@ export const useGlobalStore = defineStore('global', {
         this.feature.ble = json.ble
         this.feature.no_scales = json.no_scales
         this.feature.tft = json.tft
-        this.feature.sd = json.sd_mounted
+        this.feature.sd = json.sd
 
         logInfo('globalStore.load()', 'Fetching /api/feature completed')
         return true

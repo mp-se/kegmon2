@@ -56,24 +56,40 @@
   </div>
 
   <div v-if="filesystemUsage > 0" class="col-md-12">
-    <h6>File system usage</h6>
+    <h6>{{ t('fragment_list_files.usage_title') }}</h6>
     <BsProgress :progress="filesystemUsage"></BsProgress>
     <p>{{ filesystemUsageText }}</p>
   </div>
 
   <div v-if="fileData !== null" class="col-md-12">
     <h6>
-      File contents{{ dataType ? ', format: ' + dataType : '' }}, size {{ fileDataSize }} bytes
+      {{
+        t('fragment_list_files.contents_title', {
+          format: dataType ? t('fragment_list_files.contents_format', { type: dataType }) : '',
+          size: fileDataSize
+        })
+      }}
     </h6>
+    <button
+      @click="copyFileData"
+      type="button"
+      class="btn btn-outline-secondary btn-sm mb-2"
+      :disabled="global.disabled"
+    >
+      {{ copied ? t('fragment_list_files.copied_button') : t('fragment_list_files.copy_button') }}
+    </button>
     <pre class="border p-2" v-html="fileData"></pre>
   </div>
 </template>
 
 <script setup>
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { global } from '@/modules/pinia'
 import { sharedHttpClient as http } from '@mp-se/espframework-ui-components'
 import { isValidJson, isValidFormData, isValidMqttData } from '@mp-se/espframework-ui-components'
+
+const { t } = useI18n()
 
 const props = defineProps({
   type: {
@@ -92,14 +108,16 @@ const filesView = ref([])
 const fileData = ref(null)
 const fileDataSize = ref(0)
 const dataType = ref('')
+const fileText = ref('')
+const copied = ref(false)
 
 // Computed properties for dynamic defaults based on type
 const title = computed(() => {
-  return props.type === 'sd' ? 'Explore the SD file system' : 'Explore the file system'
+  return props.type === 'sd' ? t('fragment_list_files.title_sd') : t('fragment_list_files.title_fs')
 })
 
 const listButtonText = computed(() => {
-  return props.type === 'sd' ? 'List SD files' : 'List files'
+  return props.type === 'sd' ? t('fragment_list_files.list_button_sd') : t('fragment_list_files.list_button_fs')
 })
 
 const sendSecureDiskRequest = async (data) => {
@@ -284,6 +302,8 @@ const viewFile = async (f) => {
     if (res && res.success) {
       const text = res.text
       fileDataSize.value = text.length // Use the raw text length for size
+      fileText.value = text
+      copied.value = false
 
       if (isValidJson(text)) {
         fileData.value = colorizeJson(JSON.parse(text))
@@ -299,6 +319,7 @@ const viewFile = async (f) => {
         dataType.value = 'csv'
       } else if (isBinary(text)) {
         fileData.value = toHex(text)
+        fileText.value = fileData.value
         dataType.value = 'binary'
       } else {
         fileData.value = text
@@ -309,6 +330,16 @@ const viewFile = async (f) => {
     console.error('Error viewing file:', error)
   } finally {
     global.disabled = false
+  }
+}
+
+const copyFileData = async () => {
+  try {
+    await navigator.clipboard.writeText(fileText.value)
+    copied.value = true
+    setTimeout(() => (copied.value = false), 2000)
+  } catch (error) {
+    console.error('Error copying to clipboard:', error)
   }
 }
 
@@ -337,13 +368,11 @@ const listFilesView = async () => {
       const json = JSON.parse(res.text)
       if (json.used && json.total) {
         filesystemUsage.value = (json.used / json.total) * 100
-        filesystemUsageText.value =
-          'Total space ' +
-          formatFileSize(json.total) +
-          ', Free space ' +
-          formatFileSize(json.free) +
-          ', Used space ' +
-          formatFileSize(json.used)
+        filesystemUsageText.value = t('fragment_list_files.usage_text', {
+          total: formatFileSize(json.total),
+          free: formatFileSize(json.free),
+          used: formatFileSize(json.used)
+        })
       }
 
       if (json.files) {

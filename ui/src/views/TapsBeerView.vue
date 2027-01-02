@@ -119,9 +119,11 @@
                 &nbsp;Fetch from Brewfather</button
               >&nbsp;
             </template>
-            <template v-if="config.brewlogger_url != ''">
+            <template
+              v-if="config.brewgraph_url != '' && (config.brewgraph_tokens || [])[index] != ''"
+            >
               <button
-                @click="fetchBrewlogger(index + 1)"
+                @click="fetchBrewGraph(index + 1)"
                 type="button"
                 class="btn btn-secondary w-2 m-2"
                 :disabled="global.disabled"
@@ -132,8 +134,8 @@
                   aria-hidden="true"
                   :hidden="!global.disabled"
                 ></span>
-                &nbsp;Fetch from BrewLogger</button
-              >&nbsp;
+                &nbsp;Fetch from BrewGraph
+              </button>
             </template>
             <template v-if="config.brewspy_tokens[index] != ''">
               <button
@@ -237,6 +239,7 @@ const confirmBeerCallback = (result, value) => {
 const fetchBrewfather = (tap) => {
   logInfo('TapsBeerView.fetchBrewfather()', tap)
 
+  global.clearMessages()
   global.disabled = true
   var auth = btoa(config.brewfather_userkey + ':' + config.brewfather_apikey)
   beerOptions.value = []
@@ -291,48 +294,10 @@ const fetchBrewfather = (tap) => {
     })
 }
 
-const fetchBrewlogger = (tap) => {
-  logInfo('TapsBeerView.fetchBrewlogger()', tap)
-
-  global.disabled = true
-  beerOptions.value = []
-  beer.value = ''
-
-  fetch(config.brewlogger_url + '/api/batch/taplist', {
-    method: 'GET',
-    signal: AbortSignal.timeout(global.fetchTimout)
-  })
-    .then((res) => res.json())
-    .then((json) => {
-      for (var i = 0; i < json.length; i++) {
-        logInfo('TapsBeerView.fetchBrewlogger()', json[i])
-
-        var beer = {
-          label: json[i].name + ' (' + json[i].brewDate + ')',
-          value: json[i].id,
-          abv: json[i].abv,
-          ibu: json[i].ibu,
-          ebc: json[i].ebc,
-          id: String(json[i].id),
-          fg: 1 // TODO: Missing FG in brewlogger
-        }
-        beerOptions.value.push(beer)
-      }
-
-      logInfo('TapsBeerView.fetchBrewlogger()', beerOptions.value)
-      tapNo.value = tap
-      document.getElementById('beer').click()
-    })
-    .catch((err) => {
-      logError('TapsBeerView.fetchBrewlogger()', err)
-      global.messageError = 'Failed to fetch data from brewlogger'
-      global.disabled = false
-    })
-}
-
 const fetchBrewspy = async (tap) => {
   logInfo('TapsBeerView.fetchBrewspy()', tap)
 
+  global.clearMessages()
   global.disabled = true
   const tapIndex = tap - 1
 
@@ -349,6 +314,32 @@ const fetchBrewspy = async (tap) => {
   } catch (err) {
     logError('TapsBeerView.fetchBrewspy()', err)
     global.messageError = 'Failed to fetch data from brewspy'
+  } finally {
+    global.disabled = false
+  }
+}
+
+const fetchBrewGraph = async (tap) => {
+  logInfo('TapsBeerView.fetchBrewGraph()', tap)
+
+  global.clearMessages()
+  global.disabled = true
+  const tapIndex = tap - 1
+
+  try {
+    const res = await http.postJson('api/brewgraph/beer', { tap })
+    if (!res.ok) throw new Error(`Request failed with status ${res.status}`)
+    const json = await res.json()
+    if (!json.name) throw new Error('BrewGraph returned no beer name')
+
+    config.beers[tapIndex].beer_name = json.name
+    config.beers[tapIndex].beer_abv = json.abv || 0
+    // Firmware stores IBU/EBC as integers, same rounding as the Brewfather import
+    config.beers[tapIndex].beer_ibu = Math.ceil(json.ibu || 0)
+    config.beers[tapIndex].beer_ebc = Math.ceil(json.ebc || 0)
+  } catch (err) {
+    logError('TapsBeerView.fetchBrewGraph()', err)
+    global.messageError = 'Failed to fetch beer information from BrewGraph'
   } finally {
     global.disabled = false
   }

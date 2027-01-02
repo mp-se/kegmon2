@@ -30,6 +30,7 @@ import {
 import { status } from '@/modules/pinia'
 
 const MAX_EVENT_FILES = 4
+const EVENT_COLUMNS = 25
 
 export const useEventStore = defineStore('event', {
   state: () => {
@@ -79,8 +80,14 @@ export const useEventStore = defineStore('event', {
           }
         }
 
-        // Sort events by timestamp descending (newest first)
-        this.events = allEvents.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+        // Sort events newest first. The timestamp is reconstructed from the RTC,
+        // so ties are broken by boot counter and uptime.
+        this.events = allEvents.sort(
+          (a, b) =>
+            new Date(b.timestamp) - new Date(a.timestamp) ||
+            b.bootId - a.bootId ||
+            b.uptimeMs - a.uptimeMs
+        )
 
         logInfo('eventStore.loadEvents()', `Loaded ${this.events.length} events`)
         return true
@@ -99,40 +106,62 @@ export const useEventStore = defineStore('event', {
         if (!line.trim()) continue
 
         const cols = line.split(',')
-        // Expect exactly 18 columns per the new logging format
-        if (cols.length !== 18) {
+        // Expect exactly EVENT_COLUMNS columns (see spec/EVENT_LOGGING_FORMAT.md);
+        // rows written by older firmware have fewer columns and are skipped
+        if (cols.length !== EVENT_COLUMNS) {
           logDebug(
             'eventStore._parseCsv()',
-            `Skipping line with ${cols.length} columns (expected 18): ${line.substring(0, 50)}`
+            `Skipping line with ${cols.length} columns (expected ${EVENT_COLUMNS}): ${line.substring(0, 50)}`
           )
           continue
         }
 
+        const num = (v) => (v !== undefined && v !== '' ? parseFloat(v) : 0)
+        const int = (v) => (v !== undefined && v !== '' ? parseInt(v) : 0)
+        const reason = cols[18] ? cols[18].trim() : ''
+
         // Parse all columns, allowing empty strings for optional fields
         const event = {
-          version: parseInt(cols[0]) || 1,
+          version: int(cols[0]) || 1,
           timestamp: cols[1].trim(),
-          scale: parseInt(cols[2]) || 0,
+          scale: int(cols[2]),
           eventType: cols[3].trim(),
-          // Weight and volume measurements
-          stableWeight: cols[4] ? parseFloat(cols[4]) : 0,
-          stableVolume: cols[5] ? parseFloat(cols[5]) : 0,
-          prePourWeight: cols[6] ? parseFloat(cols[6]) : 0,
-          postPourWeight: cols[7] ? parseFloat(cols[7]) : 0,
-          pourWeight: cols[8] ? parseFloat(cols[8]) : 0,
-          pourVolume: cols[9] ? parseFloat(cols[9]) : 0,
+          // Ordering across restarts
+          bootId: int(cols[4]),
+          uptimeMs: int(cols[5]),
+          // Weight at the event, the baseline it is measured against and the change
+          weight: num(cols[6]),
+          baseline: num(cols[7]),
+          delta: num(cols[8]),
+          stableVolume: num(cols[9]),
+          // Pour data
+          prePourWeight: num(cols[10]),
+          postPourWeight: num(cols[11]),
+          pourWeight: num(cols[12]),
+          pourVolume: num(cols[13]),
           // Timing and rate measurements
-          durationMs: cols[10] ? parseInt(cols[10]) : 0,
-          avgSlope: cols[11] ? parseFloat(cols[11]) : 0,
-          // Weight change tracking
-          prevWeight: cols[12] ? parseFloat(cols[12]) : 0,
-          currWeight: cols[13] ? parseFloat(cols[13]) : 0,
+          durationMs: int(cols[14]),
+          avgSlope: num(cols[15]),
+          peakSlope: num(cols[16]),
+          triggerSlope: num(cols[17]),
+          // Why the event fired (decision code), e.g. SLOW_DECREASE
+          reason,
+          // Environment: scale temperature (null when no sensor) and unfiltered weight
+          temperature: cols[19] !== '' ? parseFloat(cols[19]) : null,
+          rawWeight: num(cols[20]),
           // Signal quality and error info
-          signalErrorReason: cols[14] ? cols[14].trim() : '',
-          signalQuality: cols[15] ? parseInt(cols[15]) : 0,
-          variance: cols[16] ? parseFloat(cols[16]) : 0,
-          consecutiveErrors: cols[17] ? parseInt(cols[17]) : 0
+          signalQuality: int(cols[21]),
+          variance: num(cols[22]),
+          consecutiveErrors: int(cols[23]),
+          // Collapsed repeats of this event (KEG_ABSENT_TIMEOUT periods, suppressed load cell events)
+          repeatCount: int(cols[24])
         }
+        // Names used by the views: stable level, previous/current weight, sensor error
+        event.stableWeight = event.weight
+        event.prevWeight = event.baseline
+        event.currWeight = event.weight
+        // Load cell events carry "<REASON>:<SENSOR_ERROR>"
+        event.signalErrorReason = reason.includes(':') ? reason.split(':')[1] : ''
 
         // Only add valid events
         if (event.timestamp && event.eventType) {

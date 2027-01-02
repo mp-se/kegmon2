@@ -42,7 +42,6 @@ export const mockConfigState = {
   // Integrations
   brewfather_apikey: '',
   brewfather_userkey: '',
-  brewlogger_url: '',
   brewspy_tokens: ['', '', '', ''],
   barhelper_apikey: '',
   barhelper_monitors: ['', '', '', ''],
@@ -125,6 +124,7 @@ export const mockGlobalState = {
   // UI toggles specific to kegmon2-ui
   ui: {
     enableVoltageFragment: false,
+    enableFirmwareDetails: true,
     enableManualWifiEntry: false,
     enableScanForStrongestAp: false
   },

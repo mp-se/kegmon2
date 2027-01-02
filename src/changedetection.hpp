@@ -27,6 +27,12 @@
 #include <filters/filter_base.hpp>
 #include <kegconfig.hpp>
 #include <scale.hpp>
+#include <drift_reference.hpp>
+#include <disturbance_guard.hpp>
+#include <held_pour.hpp>
+#include <pour_start_level.hpp>
+#include <slope_window.hpp>
+#include <slow_fall.hpp>
 #include <weightvolume.hpp>
 
 enum class ChangeDetectionState {
@@ -41,6 +47,10 @@ enum class ChangeDetectionState {
   CalibrationNeeded, // Scale needs calibration (scaleFactor is invalid)
   Disabled           // Scale hardware (ADC) not found at startup
 };
+
+static_assert(CHANGE_DETECTION_STATE_COUNT ==
+                  static_cast<int>(ChangeDetectionState::Disabled) + 1,
+              "Update CHANGE_DETECTION_STATE_COUNT when adding states");
 
 // Event types fired by change detection state machine
 enum class ChangeDetectionEventType {
@@ -59,7 +69,10 @@ enum class ChangeDetectionEventType {
   SENSOR_RECOVERED,         // Weight returned to valid range (exit INVALID_WEIGHT)
   CALIBRATION_NEEDED,       // Scale needs calibration (scaleFactor == 0.0f)
   CALIBRATION_COMPLETE,     // Calibration successfully completed
-  HARDWARE_DISABLED         // Scale unit disabled due to missing hardware
+  HARDWARE_DISABLED,        // Scale unit disabled due to missing hardware
+  POUR_CANCELLED,           // POURING ended without a valid pour (see diag.reason)
+  PERIODIC_STATUS,          // Hourly weight snapshot of a Stable scale (log only)
+  COMMON_DISTURBANCE        // Several scales disturbed at once (log + trace only)
 };
 
 // Reasons for load cell signal errors
@@ -113,6 +126,20 @@ struct ChangeDetectionEvent {
     float varianceKg = 0.0f;           // Reading variance
     uint16_t consecutiveErrors = 0;    // Error count
   } loadCell;
+
+  // Troubleshooting data attached to every event (event log v2)
+  struct {
+    float weightKg = 0.0f;       // Filtered weight at the time of the event
+    float baselineKg = 0.0f;     // Stable weight the change is measured against
+    float deltaKg = 0.0f;        // weightKg - baselineKg
+    float slopeTrigger = 0.0f;   // Instantaneous slope at the trigger (kg/s)
+    float slopePeak = 0.0f;      // Steepest instantaneous slope since window reset
+    float slopeAvg = 0.0f;       // Average slope the pour detection works on
+    float rawKg = 0.0f;          // Unfiltered reading
+    uint8_t signalQualityPercent = 100;
+    uint16_t repeatCount = 0;    // Number of collapsed repeats of this event
+    const char* reason = "";     // Static string: why the event fired
+  } diag;
 };
 
 // Thread-safe circular queue for change detection events
@@ -147,6 +174,7 @@ struct ChangeDetectionInstance {
 
   // Timing and state tracking
   uint64_t stateEntryTimeMs = 0;
+  uint64_t lastStateDurationMs = 0;
   float stableWeight = 0.0f;
   float previousFilterValue = 0.0f;
   float accumulatedSlope = 0.0f;
@@ -166,8 +194,28 @@ struct ChangeDetectionInstance {
   float secondaryAccumulatedSlope = 0.0f;
   int secondarySlopeReadings = 0;
 
+  // Short sliding window of the stability-filter weight. Pour start/end and
+  // settling use this slope; the cumulative averages above dilute with time
+  // spent in Stable, so a pour long after the last stable level was missed.
+  SlopeWindow slopeWin;
+  SlowFall slowFall;  // Steady slow fall over 15 s: a slow pour the 5 s window misses
+  int pourHits = 0;  // Consecutive updates with a pour-like window slope
+  DriftReference driftRef;  // Follows slow thermal drift while Stable
+  PourStartLevel startLevel;  // Recent calm weights: where a pour started from
+
   // Pour tracking
   float prePourWeight = 0.0f;   // Weight before pour started
+  float pourBaseline = 0.0f;    // Stable weight before the pour (not the drift reference)
+
+  // A completed pour is held back until it is clear the weight did not just
+  // swing back to where it was (see held_pour.hpp). Nothing is recorded or
+  // published while held.
+  struct HeldPour {
+    bool active = false;
+    uint64_t sinceMs = 0;
+    float baselineBefore = 0.0f;
+    ChangeDetectionEvent event;
+  } heldPour;
   float previousWeight = 0.0f;  // For weight change detection
 
   // Settlement tracking (sustained slope stability)
@@ -179,7 +227,8 @@ struct ChangeDetectionInstance {
   // Requires 3+ consecutive steep slope readings to confirm weight removal (not transient spike)
 
   // Large weight increase tracking (weight addition detection)
-  int largeIncreaseReadings = 0;  // Consecutive readings showing weight >= stableWeight + 0.4kg
+  int largeIncreaseReadings = 0;  // Consecutive readings showing weight >= drift level + 0.4kg
+  uint64_t largeIncreaseSinceMs = 0;  // When that run of readings started
   // Requires 3+ consecutive readings to confirm weight addition (not sensor spike)
 
   // Load cell signal quality tracking
@@ -187,6 +236,18 @@ struct ChangeDetectionInstance {
   uint8_t signalQualityPercent = 100;  // Current signal quality (0-100)
   uint16_t consecutiveErrors = 0;      // Count of bad readings in a row
   SignalErrorReason lastErrorReason = SignalErrorReason::TIMEOUT;
+
+  // Troubleshooting data captured on every update (see ChangeDetectionEvent::diag)
+  float lastWeight = 0.0f;        // Latest filtered weight (stability filter)
+  float lastRawKg = 0.0f;         // Latest unfiltered reading
+  float lastInstantSlope = 0.0f;  // Latest instantaneous slope (fast filter)
+  float slopePeak = 0.0f;         // Steepest (most negative) instantaneous slope
+  float lastStableLogged = 0.0f;  // Weight of the previous STABLE_LEVEL event
+  bool hasLastStableLogged = false;
+  uint64_t lastLoadCellEventMs = 0;     // Rate limit for load cell events
+  uint64_t lastPeriodicStatusMs = 0;    // Last hourly PERIODIC_STATUS row
+  uint16_t suppressedLoadCellEvents = 0;  // Events dropped by the rate limit
+  bool lastLoadCellEventWasError = false;
 };
 
 // Multi-scale change detection with consensus voting
@@ -194,6 +255,7 @@ struct ChangeDetectionInstance {
 class ChangeDetection {
  private:
   ChangeDetectionInstance _scales[MAX_SCALES];
+  DisturbanceGuard _disturbance;  // Holds off pours while several scales are disturbed at once
   ChangeDetectionEventQueue _eventQueue;
 
   // Configuration (shared across all scales)
@@ -223,7 +285,16 @@ class ChangeDetection {
                        uint64_t timestampMs);
 
   void fireEvent(UnitIndex idx, ChangeDetectionEventType eventType,
-                 uint64_t timestampMs);
+                 uint64_t timestampMs, const char* reason = "");
+
+  // Populate the troubleshooting data (diag) common to all events
+  void fillDiag(ChangeDetectionEvent& event,
+                const ChangeDetectionInstance& scale, const char* reason) const;
+
+  // Close an open POURING with POUR_CANCELLED (every POURING gets a closing
+  // event: POUR_COMPLETED or POUR_CANCELLED)
+  void firePourCancelled(UnitIndex idx, uint64_t timestampMs,
+                         const char* reason);
 
   float calculateSlope(UnitIndex idx, float currentValue, uint64_t timestampMs);
 
@@ -246,7 +317,13 @@ class ChangeDetection {
                               uint64_t timestampMs);
 
   // Fire POUR_COMPLETED event with automatic splitting if needed
-  void firePourCompletedWithSplitting(UnitIndex idx, uint64_t timestampMs);
+  void firePourCompletedWithSplitting(UnitIndex idx, uint64_t timestampMs,
+                                      const char* reason);
+
+  // Held back completed pour: publish it, drop it (weight swung back) or wait
+  void releaseHeldPour(UnitIndex idx);
+  void cancelHeldPour(UnitIndex idx, uint64_t timestampMs);
+  void updateHeldPour(UnitIndex idx, uint64_t timestampMs);
 
  public:
   ChangeDetection();
@@ -275,6 +352,14 @@ class ChangeDetection {
   const char* getStateString(UnitIndex idx) const;
   float getConfidence(UnitIndex idx) const;
   float getAverageSlope(UnitIndex idx) const;
+  // Drift reference while Stable, NAN otherwise
+  float getDriftReference(UnitIndex idx) const {
+    const DriftReference& d = _scales[static_cast<int>(idx)].driftRef;
+    return d.isValid() ? d.value() : NAN;
+  }
+  float getLastWeight(UnitIndex idx) const {
+    return _scales[static_cast<int>(idx)].lastWeight;
+  }
 
   // Signal quality tracking for load cells
   uint8_t getSignalQuality(UnitIndex idx) const;

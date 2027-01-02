@@ -17,6 +17,12 @@ This is a project that I have done for my own Keezer, if you like it please feel
 
 For docs see: https://mp-se.github.io/kegmon2/index.html
 
+# Sponsor
+
+<a href="https://www.pcbway.com/"><img src="src_docs/source/images/pcbway.png" alt="PCBWay logo" width="250"></a>
+
+[PCBWay](https://www.pcbway.com/) has sponsored this project with PCBs for the KegMon controller and scale boards. Thank you for supporting open source hardware for home brewing!
+
 # License
 
 This project is licensed under a **Dual License** model:
@@ -43,6 +49,7 @@ See [LICENSE](LICENSE) for full details and the "Hobbyist Safe Harbor" clause.
 * Support temperature/humidity sensor in one scale base
 * Integration with Brewfather to retrive data on brew
 * Integration with Brewspy to retrive data on brew and also update the remaning volume and pours
+* Integration with BrewGraph to retrieve data on brew and send volume and pour updates
 * Integration with Home Assistant
 * InfluxDB export with event logging
 * Weights and Volumes in Metric, Imperial (both US and UK)

@@ -27,11 +27,14 @@ export var configData = {
   temp_unit: "C",
   weight_unit: "kg",
   volume_unit: "cl",
+  pressure_unit: "kpa",
+  extra_sensor_type: 2,
+  extra_sensor_offset: 0,
   dark_mode: false, 
   display_layout: 0,
   // Hardware
   ota_url: "",
-  brewlogger_url: "http://192.168.0.24",
+  brewgraph_url: "http://localhost:8080",
   // Wifi
   wifi_portal_timeout: 120,
   wifi_connect_timeout: 20,
@@ -44,6 +47,7 @@ export var configData = {
   brewfather_apikey: "1",
   brewfather_userkey: "2",
   brewspy_tokens: ["2", "3", "4", "1"],
+  brewgraph_tokens: ["mock-token-1", "mock-token-2", "mock-token-3", "mock-token-4"],
   barhelper_apikey: 'sdfsdfds',
   barhelper_monitors: ["Monitor 1", "Monitor 2", "Monitor 3", "Monitor 4"],
   // Push - Http Post 1
@@ -147,6 +151,8 @@ export var statusData = {
   weight_unit: "kg",
   volume_unit: "cl",
   temp_unit: "C",
+  pressure: 82.0,
+  pressure_unit: "kpa",
   rssi: -47,
   total_heap: 338292,
   free_heap: 202912,
@@ -158,18 +164,19 @@ export var statusData = {
   uptime_days: 0,
   scale_busy: false,
   sd_mounted: true,
+  // Volumes are in liters (as the firmware reports them); glass = number of glasses left
   scales: [
     {
       index: 0,
       connected: true,
       sampling_rate: 10,
       state: "KegAbsent",
-      stable_weight: 4.56,
-      stable_volume: 44,
+      stable_weight: 11.68,
+      stable_volume: 7.68,
       pouring_volume: 0,
       last_pour_volume: 0.4,
-      keg_volume: 1900,
-      glass: 0.4
+      keg_volume: 19,
+      glass: 19.2
     },
     {
       index: 1,
@@ -177,11 +184,11 @@ export var statusData = {
       sampling_rate: 80,
       state: "KegAbsent",
       stable_weight: 14.23,
-      stable_volume: 56,
+      stable_volume: 10.23,
       pouring_volume: 0,
       last_pour_volume: 0.5,
-      keg_volume: 1900,
-      glass: 0.4
+      keg_volume: 19,
+      glass: 25.6
     },
     {
       index: 2,
@@ -189,11 +196,11 @@ export var statusData = {
       sampling_rate: 80,
       state: "KegAbsent",
       stable_weight: 10.2,
-      stable_volume: 20,
+      stable_volume: 6.2,
       pouring_volume: 0,
       last_pour_volume: 0.3,
-      keg_volume: 1900,
-      glass: 0.4
+      keg_volume: 19,
+      glass: 15.5
     },
     {
       index: 3,
@@ -201,11 +208,11 @@ export var statusData = {
       sampling_rate: 80,
       state: "KegAbsent",
       stable_weight: 6.9,
-      stable_volume: 25,
+      stable_volume: 2.9,
       pouring_volume: 0,
       last_pour_volume: 0.45,
-      keg_volume: 1900,
-      glass: 0.4
+      keg_volume: 19,
+      glass: 7.3
     }
   ],
   sensors: [
@@ -229,12 +236,18 @@ export var statusData = {
     push_response: "",
     push_used: false
   },
-  brewlogger: {
-    push_age: 30568282,
-    push_status: false,
-    push_code: 0,
+  brewgraph: {
+    push_age: 0,
+    push_status: true,
+    push_code: 200,
     push_response: "",
-    push_used: false
+    push_used: false,
+    kegs: [
+      { configured: true, push_age: 45000, push_status: true, push_code: 200, push_response: "", push_used: true },
+      { configured: true, push_age: 10822000, push_status: false, push_code: 401, push_response: "", push_used: true },
+      { configured: false, push_age: 0, push_status: false, push_code: 0, push_response: "", push_used: false },
+      { configured: false, push_age: 0, push_status: false, push_code: 0, push_response: "", push_used: false }
+    ]
   },
   barhelper: {
     push_age: 30568282,
@@ -507,6 +520,7 @@ export var scaleData = {
       scale_offset: -12345,
       state: "stable",
       stable_weight: 18.5,
+      weight: 18.5,
       scale_raw: 38567890
     },
     {
@@ -516,6 +530,7 @@ export var scaleData = {
       scale_offset: -12100,
       state: "stable",
       stable_weight: 22.1,
+      weight: 22.1,
       scale_raw: 45234567
     },
     {

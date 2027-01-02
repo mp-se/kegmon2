@@ -28,6 +28,7 @@
 #include <kegpush.hpp>
 #include <kegwebhandler.hpp>
 #include <main.hpp>
+#include <pressure.hpp>
 #include <scale.hpp>
 #include <sdcard_mmc.hpp>
 #include <sdcard_sd.hpp>
@@ -74,7 +75,7 @@ constexpr auto PARAM_SENSOR_TEMPERATURE = "temperature";
 constexpr auto PARAM_HOMEASSISTANT = "ha";
 constexpr auto PARAM_BARHELPER = "barhelper";
 constexpr auto PARAM_BREWSPY = "brewspy";
-constexpr auto PARAM_BREWLOGGER = "brewlogger";
+constexpr auto PARAM_BREWGRAPH = "brewgraph";
 constexpr auto PARAM_PUSH_USED = "push_used";
 constexpr auto PARAM_PUSH_AGE = "push_age";
 constexpr auto PARAM_PUSH_STATUS = "push_status";
@@ -122,6 +123,8 @@ constexpr auto PARAM_EVENT_LOAD_CELL_RECOVERED = "load_cell_recovered";
 constexpr auto PARAM_EVENT_SENSOR_RECOVERED = "sensor_recovered";
 constexpr auto PARAM_EVENT_CALIBRATION_NEEDED = "calibration_needed";
 constexpr auto PARAM_EVENT_CALIBRATION_COMPLETE = "calibration_complete";
+constexpr auto PARAM_EVENT_HARDWARE_DISABLED = "hardware_disabled";
+constexpr auto PARAM_EVENT_POUR_CANCELLED = "pour_cancelled";
 constexpr auto PARAM_SIGNAL_REASON = "reason";
 constexpr auto PARAM_VARIANCE = "variance";
 constexpr auto PARAM_CONSECUTIVE_ERRORS = "consecutive_errors";
@@ -167,6 +170,11 @@ void KegWebHandler::setupWebHandlers() {
                 std::placeholders::_2));
   _server->addHandler(handler);
   handler = new AsyncCallbackJsonWebHandler(
+      "/api/scale/zero",
+      std::bind(&KegWebHandler::webScaleZero, this, std::placeholders::_1,
+                std::placeholders::_2));
+  _server->addHandler(handler);
+  handler = new AsyncCallbackJsonWebHandler(
       "/api/scale/factor",
       std::bind(&KegWebHandler::webScaleFactor, this, std::placeholders::_1,
                 std::placeholders::_2));
@@ -199,6 +207,11 @@ void KegWebHandler::setupWebHandlers() {
       std::bind(&KegWebHandler::webHandleBrewspy, this, std::placeholders::_1,
                 std::placeholders::_2));
   _server->addHandler(handler);
+  handler = new AsyncCallbackJsonWebHandler(
+      "/api/brewgraph/beer",
+      std::bind(&KegWebHandler::webHandleBrewGraph, this,
+                std::placeholders::_1, std::placeholders::_2));
+  _server->addHandler(handler);
   _server->on("/api/hardware/status", HTTP_GET,
               [this](AsyncWebServerRequest *request) {
                 this->webHardwareScanStatus(request);
@@ -206,6 +219,10 @@ void KegWebHandler::setupWebHandlers() {
   _server->on("/api/hardware", HTTP_GET,
               [this](AsyncWebServerRequest *request) {
                 this->webHardwareScan(request);
+              });
+  _server->on("/api/pressure/calibrate", HTTP_GET,
+              [this](AsyncWebServerRequest *request) {
+                this->webPressureCalibrate(request);
               });
   _server->on("/api/factory", HTTP_GET, [this](AsyncWebServerRequest *request) {
     this->webHandleFactoryDefaults(request);
@@ -322,9 +339,24 @@ void KegWebHandler::webConfigPost(AsyncWebServerRequest *request,
 
   Log.notice(F("WEB : webServer callback for /api/config(write)." CR));
   JsonObject obj = json.as<JsonObject>();
+
+  // Calibration (factor/offset) is owned by the device and normally only
+  // written by the tare / factor endpoints. A regular config save ignores it so
+  // a stale client copy can never overwrite a stored calibration. Only an
+  // explicit backup restore ("restore_calibration": true) may write it.
+  const bool restoreCalibration = obj["restore_calibration"] | false;
+
+  if (!restoreCalibration && obj[PARAM_SCALES].is<JsonArray>()) {
+    for (JsonVariant scale : obj[PARAM_SCALES].as<JsonArray>()) {
+      scale.remove(PARAM_SCALE_FACTOR);
+      scale.remove(PARAM_SCALE_OFFSET);
+    }
+  }
+
   myConfig.parseJson(obj);
   obj.clear();
   myConfig.saveFile();
+  myPressure.scheduleApplyConfig();
 
   AsyncJsonResponse *response = new AsyncJsonResponse(false);
   obj = response->getRoot().as<JsonObject>();
@@ -344,6 +376,31 @@ void KegWebHandler::webHandleBrewspy(AsyncWebServerRequest *request,
   AsyncJsonResponse *response = new AsyncJsonResponse(false);
   JsonObject obj2 = response->getRoot().as<JsonObject>();
   myPush.requestTapInfoFromBrewspy(obj2, obj[PARAM_TOKEN]);
+  response->setLength();
+  request->send(response);
+}
+
+void KegWebHandler::webHandleBrewGraph(AsyncWebServerRequest *request,
+                                       JsonVariant &json) {
+  if (!isAuthenticated(request)) {
+    return;
+  }
+
+  const uint8_t tap = json["tap"] | 0;
+  if (tap < 1 || tap > MAX_SCALES) {
+    request->send(400, "application/json", "{\"error\":\"Invalid tap\"}");
+    return;
+  }
+
+  AsyncJsonResponse* response = new AsyncJsonResponse(false);
+  JsonObject obj = response->getRoot().as<JsonObject>();
+  if (!myPush.requestBeerInfoFromBrewGraph(
+          obj, static_cast<UnitIndex>(tap - 1))) {
+    delete response;
+    request->send(502, "application/json",
+                  "{\"error\":\"BrewGraph lookup failed\"}");
+    return;
+  }
   response->setLength();
   request->send(response);
 }
@@ -394,6 +451,11 @@ void KegWebHandler::webScale(AsyncWebServerRequest *request) {
       if (!isnan(myChangeDetection.getStableWeight(idx))) {
         scale[PARAM_STABLE_WEIGHT] = myChangeDetection.getStableWeight(idx);
       }
+      // Live filtered weight. stable_weight is frozen while the scale is empty
+      // or invalid, so the calibration check reads this one instead.
+      if (!isnan(myChangeDetection.getLastWeight(idx))) {
+        scale[PARAM_WEIGHT] = myChangeDetection.getLastWeight(idx);
+      }
       scale[PARAM_SCALE_RAW] = myScale.readLastRaw(idx);
     }
   }
@@ -427,6 +489,32 @@ void KegWebHandler::webScaleTare(AsyncWebServerRequest *request,
   request->send(response);
 }
 
+// New zero point, the calibration factor is kept
+void KegWebHandler::webScaleZero(AsyncWebServerRequest *request,
+                                 JsonVariant &json) {
+  if (!isAuthenticated(request)) {
+    return;
+  }
+
+  JsonObject obj = json.as<JsonObject>();
+  int i = obj[PARAM_SCALE].as<int>();
+
+  if (i < 0 || i >= MAX_SCALES) {
+    request->send(400);
+    return;
+  }
+
+  Log.notice(F("WEB : webServer callback /api/scale/zero [%d]." CR), i);
+  myScale.scheduleZero((UnitIndex)i);
+
+  AsyncJsonResponse *response = new AsyncJsonResponse(false);
+  JsonObject obj2 = response->getRoot().as<JsonObject>();
+  obj2[PARAM_SUCCESS] = true;
+  obj2[PARAM_MESSAGE] = "Scale zero scheduled";
+  response->setLength();
+  request->send(response);
+}
+
 void KegWebHandler::webScaleFactor(AsyncWebServerRequest *request,
                                    JsonVariant &json) {
   if (!isAuthenticated(request)) {
@@ -454,6 +542,25 @@ void KegWebHandler::webScaleFactor(AsyncWebServerRequest *request,
   JsonObject obj2 = response->getRoot().as<JsonObject>();
   obj2[PARAM_SUCCESS] = true;
   obj2[PARAM_MESSAGE] = "Scale tare is scheduled";
+  response->setLength();
+  request->send(response);
+}
+
+// Zero calibration of the pressure sensor, done by the main loop
+void KegWebHandler::webPressureCalibrate(AsyncWebServerRequest *request) {
+  if (!isAuthenticated(request)) {
+    return;
+  }
+
+  Log.notice(F("WEB : webServer callback /api/pressure/calibrate." CR));
+  const bool active = myPressure.isActive();
+  if (active) myPressure.scheduleCalibrate();
+
+  AsyncJsonResponse *response = new AsyncJsonResponse(false);
+  JsonObject obj = response->getRoot().as<JsonObject>();
+  obj[PARAM_SUCCESS] = active;
+  obj[PARAM_MESSAGE] = active ? "Pressure calibration is scheduled"
+                              : "No pressure sensor found";
   response->setLength();
   request->send(response);
 }
@@ -585,6 +692,13 @@ void KegWebHandler::webStatus(AsyncWebServerRequest *request) {
     }
   }
 
+  // Gas line pressure, in the unit chosen in the configuration
+  if (myPressure.isActive()) {
+    const float pressure = myPressure.getPressure(myConfig.getPressureUnit());
+    obj[PARAM_PRESSURE_UNIT] = myConfig.getPressureUnit();
+    if (!isnan(pressure)) obj["pressure"] = serialized(String(pressure, 2));
+  }
+
   // Return array of all temperature sensors
   if (myTemp.hasSensor()) {
     JsonArray sensors_array = obj[PARAM_SENSORS].to<JsonArray>();
@@ -631,16 +745,36 @@ void KegWebHandler::webStatus(AsyncWebServerRequest *request) {
     o[PARAM_PUSH_USED] = bar->hasRun();
   }
 
-  // Brewlogger helper
-  if (strlen(myConfig.getBrewLoggerUrl()) > 0) {
-    JsonObject o = obj[PARAM_BREWLOGGER].to<JsonObject>();
-    BrewLogger *blog = myPush.getBrewLogger();
+  bool hasBrewGraphToken = false;
+  for (int i = 0; i < MAX_SCALES; i++) {
+    if (strlen(myConfig.getBrewGraphToken(static_cast<UnitIndex>(i))) > 0) {
+      hasBrewGraphToken = true;
+      break;
+    }
+  }
+  if (strlen(myConfig.getBrewGraphUrl()) > 0 && hasBrewGraphToken) {
+    JsonObject o = obj[PARAM_BREWGRAPH].to<JsonObject>();
+    BrewGraph* brewGraph = myPush.getBrewGraph();
     o[PARAM_PUSH_AGE] =
-        abs(static_cast<int32_t>((millis() - blog->getLastTimeStamp())));
-    o[PARAM_PUSH_STATUS] = blog->getLastStatus();
-    o[PARAM_PUSH_CODE] = blog->getLastError();
-    o[PARAM_PUSH_RESPONSE] = blog->getLastResponse();
-    o[PARAM_PUSH_USED] = blog->hasRun();
+        abs(static_cast<int32_t>((millis() - brewGraph->getLastTimeStamp())));
+    o[PARAM_PUSH_STATUS] = brewGraph->getLastStatus();
+    o[PARAM_PUSH_CODE] = brewGraph->getLastError();
+    o[PARAM_PUSH_RESPONSE] = brewGraph->getLastResponse();
+    o[PARAM_PUSH_USED] = brewGraph->hasRun();
+
+    // Per keg status, so a bad token on one keg can be identified.
+    JsonArray kegs = o["kegs"].to<JsonArray>();
+    for (int i = 0; i < MAX_SCALES; i++) {
+      const UnitIndex idx = static_cast<UnitIndex>(i);
+      JsonObject k = kegs.add<JsonObject>();
+      k["configured"] = strlen(myConfig.getBrewGraphToken(idx)) > 0;
+      k[PARAM_PUSH_AGE] = abs(
+          static_cast<int32_t>((millis() - brewGraph->getLastTimeStamp(idx))));
+      k[PARAM_PUSH_STATUS] = brewGraph->getLastStatus(idx);
+      k[PARAM_PUSH_CODE] = brewGraph->getLastError(idx);
+      k[PARAM_PUSH_RESPONSE] = brewGraph->getLastResponse(idx);
+      k[PARAM_PUSH_USED] = brewGraph->hasRun(idx);
+    }
   }
 
   // Brewspy
@@ -958,6 +1092,8 @@ void KegWebHandler::queueEvent(const ChangeDetectionEvent &event) {
 
 void KegWebHandler::getRecentEvents(ChangeDetectionEvent *outEvents,
                                     size_t &count) {
+  portENTER_CRITICAL(&_eventLock);
+
   // Snapshot the count to ensure consistent read
   count = _eventCount.load();
 
@@ -970,6 +1106,8 @@ void KegWebHandler::getRecentEvents(ChangeDetectionEvent *outEvents,
       outEvents[i] = _recentEvents[srcIdx];
     }
   }
+
+  portEXIT_CRITICAL(&_eventLock);
 }
 
 // Convert ChangeDetectionEvent to JSON
@@ -992,7 +1130,8 @@ static void eventToJson(const ChangeDetectionEvent &event, JsonObject obj) {
         stable[PARAM_STABLE_WEIGHT] =
             serialized(String(event.stable.stableWeightKg, 4));
         WeightVolumeConverter volumeConverter(event.unitIndex);
-        float stableVolume = volumeConverter.weightToVolume(event.stable.stableWeightKg);
+        float stableVolume = volumeConverter.weightToVolume(
+            event.stable.stableWeightKg - myConfig.getKegWeight(event.unitIndex));
         stable[PARAM_STABLE_VOLUME] =
             serialized(String(stableVolume, 4));
         stable[PARAM_DURATION_MS] =
@@ -1096,6 +1235,22 @@ static void eventToJson(const ChangeDetectionEvent &event, JsonObject obj) {
 
     case ChangeDetectionEventType::CALIBRATION_COMPLETE:
       obj[PARAM_NAME] = PARAM_EVENT_CALIBRATION_COMPLETE;
+      break;
+
+    case ChangeDetectionEventType::HARDWARE_DISABLED:
+      obj[PARAM_NAME] = PARAM_EVENT_HARDWARE_DISABLED;
+      break;
+
+    case ChangeDetectionEventType::POUR_CANCELLED:
+      obj[PARAM_NAME] = PARAM_EVENT_POUR_CANCELLED;
+      break;
+
+    case ChangeDetectionEventType::PERIODIC_STATUS:
+      obj[PARAM_NAME] = "periodic_status";  // log only, never queued to the web
+      break;
+
+    case ChangeDetectionEventType::COMMON_DISTURBANCE:
+      obj[PARAM_NAME] = "common_disturbance";  // log only, never queued to the web
       break;
   }
 }

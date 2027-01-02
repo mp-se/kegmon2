@@ -31,11 +31,13 @@
 #include <looptimer.hpp>
 #include <main.hpp>
 #include <ota.hpp>
+#include <pressure.hpp>
 #include <scale.hpp>
 #include <sdcard_mmc.hpp>
 #include <sdcard_sd.hpp>
 #include <serialws.hpp>
 #include <temp_mgr.hpp>
+#include <trace_logger.hpp>
 #include <uptime.hpp>
 #include <utils.hpp>
 #include <weightvolume.hpp>
@@ -83,8 +85,25 @@ void scaleDetectionTask(void *parameter) {
   // Fire system startup event to mark the beginning of a monitoring session
   myChangeDetection.fireStartupEvent(millis());
 
+  // Temperature for the weight trace. The sensor changes slowly and the lookup
+  // allocates, so it is refreshed every few seconds instead of per reading.
+  constexpr uint32_t TRACE_TEMP_REFRESH_MS = 5000;
+  float traceTemp[MAX_SCALES];
+  for (int i = 0; i < MAX_SCALES; i++) traceTemp[i] = NAN;
+  uint32_t traceTempMs = 0;
+  bool traceTempValid = false;
+
   while (true) {
     uint32_t currentTimeMs = millis();
+
+    if (!traceTempValid || currentTimeMs - traceTempMs >= TRACE_TEMP_REFRESH_MS) {
+      for (int i = 0; i < MAX_SCALES; i++) {
+        traceTemp[i] = myTemp.getLastTempByIdC(
+            myConfig.getTempSensorId(static_cast<UnitIndex>(i)));
+      }
+      traceTempMs = currentTimeMs;
+      traceTempValid = true;
+    }
 
     for (int i = 0; i < MAX_SCALES; i++) {
         UnitIndex idx = static_cast<UnitIndex>(i);
@@ -92,6 +111,10 @@ void scaleDetectionTask(void *parameter) {
         if (myScale.isConnected(idx)) {
             ScaleReadingResult res = myScale.read(idx);
             myChangeDetection.update(idx, res, currentTimeMs);
+            // Feed the weight trace ring buffer (written to SD on triggers)
+            myTrace.sample(idx, currentTimeMs,
+                           myChangeDetection.getLastWeight(idx), res.raw,
+                           traceTemp[i]);
         }
     }
 
@@ -192,6 +215,9 @@ void setup() {
   mySerialWebSocket.begin(myWebHandler.getWebServer(), &EspSerial);
   mySerial.begin(&mySerialWebSocket);
   myTemp.setup();
+  myPressure.setup(&Wire, PIN_EXT_DATA, PIN_EXT_TOGGLE,
+                   extraSensorRangeKpa(myConfig.getExtraSensorType()),
+                   myConfig.getExtraSensorOffset());
 
   Log.notice(F("Main: Setup completed." CR));
 
@@ -213,7 +239,7 @@ void setup() {
       Log.notice(F("Main: Launching scale detection task on core 1" CR));
       xTaskCreatePinnedToCore(scaleDetectionTask,    // Task function
                               "ScaleDetectionTask",  // Task name
-                              4096,                  // Stack size (4KB)
+                              8192,                  // Stack size (8KB)
                               nullptr,               // Task parameter
                               1,  // Priority (0=idle, higher=more important)
                               &scaleTaskHandle,  // Task handle output
@@ -247,10 +273,25 @@ void loop() {
 
   // Consume events from change detection and queue for web status publishing
   ChangeDetectionEvent event;
-  if (myChangeDetection.getNextEvent(event)) {
-  // while (myChangeDetection.getNextEvent(event)) {
+  // Drain a bounded batch so a burst cannot overflow the producer queue while
+  // keeping the main loop responsive to Wi-Fi and the web server.
+  for (int eventsProcessed = 0;
+       eventsProcessed < 8 && myChangeDetection.getNextEvent(event);
+       ++eventsProcessed) {
     // Log event to SD card
     myEventLogger.logEvent(event);
+
+    // Hourly snapshot is for the log only: no display, web or integration update
+    if (event.type == ChangeDetectionEventType::PERIODIC_STATUS) continue;
+
+    // A disturbance on several scales: log and weight trace only
+    if (event.type == ChangeDetectionEventType::COMMON_DISTURBANCE) {
+      myTrace.trigger(event, myEventLogger.getBootId());
+      continue;
+    }
+
+    // Open a weight trace window for events that need explaining
+    myTrace.trigger(event, myEventLogger.getBootId());
 
     // Send the event to the web server for publishing
     myWebHandler.queueEvent(event);
@@ -268,9 +309,9 @@ void loop() {
         float tempC = myTemp.getLastTempByIdC(myConfig.getTempSensorId(event.unitIndex));
         
         // Calculate glasses from stable volume
-        WeightVolumeConverter volumeConverter(event.unitIndex);
-        float stableVolume = volumeConverter.weightToVolume(event.stable.stableWeightKg);
-        float glasses = stableVolume / myConfig.getGlassVolume(event.unitIndex);
+        float stableVolume = myChangeDetection.getStableVolume(event.unitIndex);
+        const float glassVolume = myConfig.getGlassVolume(event.unitIndex);
+        float glasses = glassVolume > 0.0f ? stableVolume / glassVolume : 0.0f;
         
         // Push keg information to integrations
         myPush.pushKegInformation(event.unitIndex, stableVolume,
@@ -291,8 +332,11 @@ void loop() {
         float tempC = myTemp.getLastTempByIdC(myConfig.getTempSensorId(event.unitIndex));
         
         // Push pour information to integrations
-        myPush.pushPourInformation(event.unitIndex, event.pour.prePourWeightKg,
-                                   event.pour.pourVolumeL, tempC);
+        float stableVolume = myChangeDetection.getStableVolume(event.unitIndex);
+        myPush.pushPourInformation(event.unitIndex, stableVolume,
+                                   event.pour.pourVolumeL,
+                                   static_cast<uint32_t>(event.timestampMs),
+                                   false, tempC);
         
         // Push event state to Home Assistant
         myPush.getHomeAssist()->sendEventState(event.unitIndex, event.type);
@@ -337,16 +381,26 @@ void loop() {
         myPush.getHomeAssist()->sendEventState(event.unitIndex, event.type);
         break;
 
+      case ChangeDetectionEventType::POUR_CANCELLED:
+      case ChangeDetectionEventType::PERIODIC_STATUS:
+      case ChangeDetectionEventType::COMMON_DISTURBANCE:
+        // Diagnostic events, only logged
+        break;
+
       case ChangeDetectionEventType::SETTLING_STARTED:
       case ChangeDetectionEventType::WEIGHT_CHANGE_DETECTED:
       case ChangeDetectionEventType::KEG_ABSENT_TIMEOUT:
       case ChangeDetectionEventType::SENSOR_RECOVERED:
       case ChangeDetectionEventType::CALIBRATION_COMPLETE:
+      case ChangeDetectionEventType::HARDWARE_DISABLED:
         // These events are informational; push state to Home Assistant
         myPush.getHomeAssist()->sendEventState(event.unitIndex, event.type);
         break;
     }
   }
+
+  // Write pending weight trace samples to the SD card
+  myTrace.loop();
 
   // Handle SD card mount retries
   if (sdTimer.hasExpired()) {
@@ -427,6 +481,27 @@ void loop() {
     }
   }
 
+  // Pick up a changed sensor type or offset after the configuration has been
+  // saved, without a restart, and take a first reading right away so the value
+  // shows up on the home page.
+  if (myPressure.consumeApplyRequest() &&
+      myPressure.applyConfig(&Wire, PIN_EXT_DATA, PIN_EXT_TOGGLE,
+                             extraSensorRangeKpa(myConfig.getExtraSensorType()),
+                             myConfig.getExtraSensorOffset())) {
+    myPressure.read();
+  }
+
+  // Zero calibration of the pressure sensor, requested from the web interface
+  if (myPressure.isCalibrateRequested()) {
+    float offset = 0;
+    if (myPressure.calibrate(offset)) {
+      myConfig.setExtraSensorOffset(offset);
+      myConfig.saveFile();
+    } else {
+      Log.error(F("Main: Pressure calibration failed." CR));
+    }
+  }
+
   // Handle peridoic updadates like pushing data and reading temperature sensors
   if (loopTimer.hasExpired()) {
     loopTimer.reset();
@@ -435,6 +510,9 @@ void loop() {
     if (!(loopTimer.getLoopCounter() % 15)) {
       Log.notice(F("LOOP: Reading temperature sensors." CR));
       myTemp.read();
+      myPressure.read();  // No-op without a sensor
+      Log.notice(F("LOOP: Scale task stack, %d bytes left at minimum." CR),
+                 static_cast<int>(uxTaskGetStackHighWaterMark(scaleTaskHandle)));
     }
   }
 }
@@ -485,6 +563,12 @@ void dumpDataToInfluxDB() {
         snprintf(&buf[0], sizeof(buf), "tempC%i=%f,", i + 1, v);
         s = s + &buf[0];
       }
+    }
+
+    v = myPressure.getPressureKpa();
+    if (!isnan(v)) {
+      snprintf(&buf[0], sizeof(buf), "pressure_kpa=%f,", v);
+      s = s + &buf[0];
     }
 
     // Scale filter data - all computed values
@@ -550,6 +634,21 @@ void dumpDataToInfluxDB() {
       uint8_t signalQuality = myChangeDetection.getSignalQuality((UnitIndex)i);
       float avgSlope = myChangeDetection.getAverageSlope((UnitIndex)i);
 
+      float liveWeight = myChangeDetection.getLastWeight((UnitIndex)i);
+      float driftRef = myChangeDetection.getDriftReference((UnitIndex)i);
+      if (!isnan(liveWeight)) {
+        snprintf(&buf[0], sizeof(buf), "weight%i=%f,", i + 1, liveWeight);
+        s = s + &buf[0];
+      }
+      if (!isnan(driftRef)) {
+        snprintf(&buf[0], sizeof(buf), "drift_ref%i=%f,", i + 1, driftRef);
+        s = s + &buf[0];
+      }
+      // Calibration, so a recalibration or zero shows up in the history
+      snprintf(&buf[0], sizeof(buf), "scale_offset%i=%di,scale_factor%i=%f,",
+               i + 1, (int)myConfig.getScaleOffset((UnitIndex)i), i + 1,
+               myConfig.getScaleFactor((UnitIndex)i));
+      s = s + &buf[0];
       snprintf(&buf[0], sizeof(buf), "state%i=\"%s\",", i + 1,
                myChangeDetection.getStateString((UnitIndex)i));
       s = s + &buf[0];
